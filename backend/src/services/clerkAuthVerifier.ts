@@ -138,24 +138,10 @@ function buildUserFromPayload(payload: JwtPayload): ClerkVerifiedUser {
   };
 }
 
-/**
- * Cryptographically verify a Clerk RS256 session JWT using either CLERK_JWT_KEY (PEM)
- * or the Clerk JWKS endpoint derived from PUBLIC_CLERK_PUBLISHABLE_KEY / CLERK_SECRET_KEY.
- */
-export async function verifyClerkToken(token: string): Promise<ClerkVerifiedUser> {
+async function resolveSigningKey(token: string): Promise<string | crypto.KeyObject> {
   const staticPem = process.env.CLERK_JWT_KEY?.replace(/\\n/g, '\n').trim();
-
   if (staticPem) {
-    try {
-      const payload = jwt.verify(token, staticPem, {
-        algorithms: ['RS256'],
-        clockTolerance: 10,
-      }) as JwtPayload;
-      return buildUserFromPayload(payload);
-    } catch (err: any) {
-      logger.warn('[ClerkAuthVerifier] Static PEM verification failed:', { error: err?.message });
-      throw new AuthenticationError(err?.message || 'Invalid Clerk token');
-    }
+    return staticPem;
   }
 
   const decodedComplete = jwt.decode(token, { complete: true });
@@ -174,19 +160,24 @@ export async function verifyClerkToken(token: string): Promise<ClerkVerifiedUser
     throw new AuthenticationError('Unable to find matching Clerk signing key');
   }
 
+  return crypto.createPublicKey({ key: matchingJwk as crypto.JsonWebKey, format: 'jwk' });
+}
+
+/**
+ * Cryptographically verify a Clerk RS256 session JWT using either CLERK_JWT_KEY (PEM)
+ * or the Clerk JWKS endpoint derived from PUBLIC_CLERK_PUBLISHABLE_KEY / CLERK_SECRET_KEY.
+ */
+export async function verifyClerkToken(token: string): Promise<ClerkVerifiedUser> {
+  const signingKey = await resolveSigningKey(token);
+
   try {
-    const publicKey = crypto.createPublicKey({ key: matchingJwk as crypto.JsonWebKey, format: 'jwk' });
-    const payload = jwt.verify(token, publicKey, {
+    const payload = jwt.verify(token, signingKey, {
       algorithms: ['RS256'],
       clockTolerance: 10,
     }) as JwtPayload;
     return buildUserFromPayload(payload);
   } catch (err: any) {
-    logger.warn('[ClerkAuthVerifier] JWKS verification failed:', { error: err?.message, kid });
+    logger.warn('[ClerkAuthVerifier] Token verification failed:', { error: err?.message });
     throw new AuthenticationError(err?.message || 'Invalid or expired Clerk token');
   }
-}
-
-export function clearClerkJwksCache(): void {
-  jwksCache.clear();
 }

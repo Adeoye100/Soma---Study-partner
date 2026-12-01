@@ -382,10 +382,10 @@ export const examGenerationValidation = createValidationMiddleware({
     },
     {
       field: 'materials',
-      required: true,
+      required: false,
       custom: (value) => ({
-        valid: Array.isArray(value) && value.length > 0 && value.length <= 10,
-        message: 'Materials must be a non-empty array with maximum 10 items'
+        valid: value === undefined || (Array.isArray(value) && value.length <= 10),
+        message: 'Materials must be an array with maximum 10 items'
       })
     }
   ],

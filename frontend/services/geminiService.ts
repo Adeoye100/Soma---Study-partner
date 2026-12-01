@@ -56,15 +56,15 @@ export const generateExam = async (config: ExamConfig, materials: Material[]): P
     body: JSON.stringify(payload)
   });
 
-  const throttleRemaining = response.headers.get('x-throttle-remaining');
-  if (response.status === 429 || throttleRemaining === '0') {
+  if (response.status === 429) {
     const resetTs = response.headers.get('x-throttle-reset');
     const resetDate = resetTs ? new Date(Number(resetTs) * 1000).toLocaleTimeString() : 'soon';
-    throw new Error(`Too many requests. Please try again after ${resetDate}.`);
+    const throttleBody = await response.json().catch(() => ({}));
+    throw new Error(throttleBody?.message || `Too many requests. Please try again after ${resetDate}.`);
   }
 
   if (response.status === 400) {
-    const errorBody = await response.json();
+    const errorBody = await response.json().catch(() => ({}));
     console.error('[ExamGen] Validation error details:', errorBody);
     throw new Error(
       errorBody?.message ||
@@ -74,12 +74,13 @@ export const generateExam = async (config: ExamConfig, materials: Material[]): P
   }
 
   if (!response.ok) {
-    const errorData = await response.json();
-    throw new Error(errorData.message || `Request failed: ${response.status}`);
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData?.message || errorData?.error || `Request failed: ${response.status}`);
   }
 
   const data = await response.json();
-  return data.questions;
+  const examId = data?.exam?.id;
+  return (data.questions || []).map((q: Question) => (examId ? { ...q, examId } : q));
 };
 
 /**

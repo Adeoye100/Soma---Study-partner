@@ -57,19 +57,28 @@ function switchToNextKey() {
   winston.warn(`[geminiService] Switched to next API key (index: ${currentKeyIndex}) due to rate limiting or error.`);
 }
 
+class NonRetryableHttpError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+    this.name = 'NonRetryableHttpError';
+  }
+}
+
 /**
  * Enhanced fetch function with exponential backoff and API key rotation
- * for handling 429 Rate Limits and network errors.
+ * for handling 401/403 (revoked/invalid key), 429 (rate limits), 5xx, and network errors.
  */
-async function fetchWithBackoff(
-  url: string, 
-  options: RequestInit, 
-  retries = 3, 
-  backoff = 1000, 
-  currentKeyIndexParam = 0
+export async function fetchWithBackoff(
+  url: string,
+  options: RequestInit,
+  retries = Math.max(apiKeys.length - 1, 3),
+  backoff = 1000,
+  currentKeyIndexParam = currentKeyIndex,
+  keysOverride: string[] = apiKeys
 ): Promise<Response> {
   const localKeyIndex = currentKeyIndexParam;
-  
+  const totalKeys = keysOverride.length;
+
   try {
     const response = await fetch(url, options);
 
@@ -78,46 +87,81 @@ async function fetchWithBackoff(
       return response;
     }
 
+    // Handle invalid/revoked API keys (401/403): rotate immediately without misleading "Network error" log
+    if ((response.status === 401 || response.status === 403) && retries > 0 && totalKeys > 1) {
+      const errorText = await response.text().catch(() => '');
+      winston.warn(
+        `Auth error ${response.status} on API key ${localKeyIndex} (${errorText.slice(0, 120)}). Rotating to next key... (${retries} retries left)`
+      );
+
+      const nextKeyIndex = (localKeyIndex + 1) % totalKeys;
+      if (keysOverride === apiKeys) {
+        currentKeyIndex = nextKeyIndex;
+      }
+
+      const newOptions: RequestInit = {
+        ...options,
+        headers: {
+          ...(options.headers as Record<string, string>),
+          Authorization: `Bearer ${keysOverride[nextKeyIndex]}`,
+        },
+      };
+
+      return fetchWithBackoff(url, newOptions, retries - 1, backoff, nextKeyIndex, keysOverride);
+    }
+
     // Handle Rate Limits (429) or Server Errors (503/500)
     if ((response.status === 429 || response.status >= 500) && retries > 0) {
       winston.warn(`Error ${response.status} on API key ${localKeyIndex}. Retrying in ${backoff}ms... (${retries} retries left)`);
-      
+
       // Wait for the backoff period
       await new Promise(resolve => setTimeout(resolve, backoff));
 
       // Rotate to next API key if available
-      const nextKeyIndex = (localKeyIndex + 1) % Math.max(apiKeys.length, 1);
-      
-      // Update global key index
-      currentKeyIndex = nextKeyIndex;
-      
-      // Update headers with new API key
-      const newOptions = { ...options };
-      if (newOptions.headers) {
-        (newOptions.headers as any)['Authorization'] = `Bearer ${apiKeys[nextKeyIndex]}`;
+      const nextKeyIndex = (localKeyIndex + 1) % Math.max(totalKeys, 1);
+
+      if (keysOverride === apiKeys) {
+        currentKeyIndex = nextKeyIndex;
       }
-      
+
+      const newOptions: RequestInit = {
+        ...options,
+        headers: {
+          ...(options.headers as Record<string, string>),
+          ...(totalKeys > 0 ? { Authorization: `Bearer ${keysOverride[nextKeyIndex]}` } : {}),
+        },
+      };
+
       // Recursive call with decremented retries, doubled backoff time, and next API key
-      return fetchWithBackoff(url, newOptions, retries - 1, backoff * 2, nextKeyIndex);
+      return fetchWithBackoff(url, newOptions, retries - 1, backoff * 2, nextKeyIndex, keysOverride);
     }
 
-    // If it's a different error, throw immediately
+    // Any other HTTP error (or exhausted retries): throw immediately without entering network retry branch
     const errorText = await response.text();
-    throw new Error(`HTTP Error: ${response.status} - ${errorText}`);
+    throw new NonRetryableHttpError(response.status, `HTTP Error: ${response.status} - ${errorText}`);
 
   } catch (error) {
-    // If it's a network error and we have retries left, retry with next API key
-    if (retries > 0 && apiKeys.length > 1) {
+    if (error instanceof NonRetryableHttpError) {
+      throw error;
+    }
+
+    // Genuine network error (DNS, connection reset, timeout): retry with next API key
+    if (retries > 0 && totalKeys > 1) {
       winston.warn(`Network error on API key ${localKeyIndex}. Retrying with next key... (${retries} retries left)`);
-      const nextKeyIndex = (localKeyIndex + 1) % apiKeys.length;
-      currentKeyIndex = nextKeyIndex;
-      
-      const newOptions = { ...options };
-      if (newOptions.headers) {
-        (newOptions.headers as any)['Authorization'] = `Bearer ${apiKeys[nextKeyIndex]}`;
+      const nextKeyIndex = (localKeyIndex + 1) % totalKeys;
+      if (keysOverride === apiKeys) {
+        currentKeyIndex = nextKeyIndex;
       }
-      
-      return fetchWithBackoff(url, newOptions, retries - 1, backoff, nextKeyIndex);
+
+      const newOptions: RequestInit = {
+        ...options,
+        headers: {
+          ...(options.headers as Record<string, string>),
+          Authorization: `Bearer ${keysOverride[nextKeyIndex]}`,
+        },
+      };
+
+      return fetchWithBackoff(url, newOptions, retries - 1, backoff, nextKeyIndex, keysOverride);
     }
     throw error;
   }
@@ -130,7 +174,12 @@ async function callOpenRouter(
   messages: any[],
   responseFormat?: { type: 'json_object' }
 ): Promise<any> {
-  const apiKey = apiKeys[currentKeyIndex];
+  if (apiKeys.length === 0) {
+    throw new AIServiceError('No OpenRouter API keys configured. Set OPENROUTER_API_KEYS in backend/.env.');
+  }
+
+  const startKeyIndex = currentKeyIndex;
+  const apiKey = apiKeys[startKeyIndex];
   const url = 'https://openrouter.ai/api/v1/chat/completions';
   
   const requestBody: any = {
@@ -157,7 +206,8 @@ async function callOpenRouter(
   };
 
   try {
-    const response = await fetchWithBackoff(url, options);
+    const maxRetries = Math.max(apiKeys.length - 1, 3);
+    const response = await fetchWithBackoff(url, options, maxRetries, 1000, startKeyIndex);
     const data = await response.json() as any;
 
     if (data.error) {

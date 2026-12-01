@@ -20,16 +20,30 @@ import { examGenerationValidation, answerSubmissionValidation } from '@/middlewa
 import { aiGenerationThrottler } from '@/middleware/requestThrottling';
 import { ExamOrchestrator } from '@/modules/exam-orchestrator';
 import { SupabaseStoreAdapter } from '@/adapters/store/supabase.adapter';
+import { InMemoryStoreAdapter } from '@/adapters/store/in-memory.adapter';
+import { isClerkTokenCandidate } from '@/services/clerkAuthVerifier';
 import { generateExam, evaluateAnswer } from '@/services/geminiService';
 import { createClient } from '@supabase/supabase-js';
 import { config } from '@/config';
 import { logger } from '@/shared/utils/logger';
 
+// Shared in-memory store for Clerk-authenticated sessions whose RS256 JWTs and
+// string user IDs (`user_...`) are not compatible with Supabase PostgREST RLS/UUID columns.
+const clerkExamStore = new InMemoryStoreAdapter();
+
 // ── Composition root helper ───────────────────────────────────────────────────
-// Always pass authToken so the Supabase client is user-scoped (RLS-safe).
-// This is the single place where adapters are wired into the orchestrator.
+// Clerk tokens use the Clerk-scoped store; Supabase tokens forward the user JWT
+// so the Supabase client remains user-scoped and RLS-safe.
 
 function makeOrchestrator(authToken: string): ExamOrchestrator {
+  if (isClerkTokenCandidate(authToken)) {
+    return new ExamOrchestrator(
+      clerkExamStore,
+      generateExam,
+      evaluateAnswer as any
+    );
+  }
+
   const client = createClient(config.supabaseUrl, config.supabaseAnonKey, {
     global: { headers: { Authorization: `Bearer ${authToken}` } },
     auth: { autoRefreshToken: false, persistSession: false },

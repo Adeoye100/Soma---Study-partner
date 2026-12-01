@@ -1,4 +1,6 @@
 import { TextSanitizer } from '@/services/file-processing/TextSanitizer';
+import { fetchWithBackoff } from '@/services/geminiService';
+import winston from 'winston';
 
 /**
  * Characterization tests for prompt injection defense in geminiService.
@@ -134,6 +136,58 @@ ${sa}
       const maliciousQuestion = 'What is <script>alert(1)</script> photosynthesis?';
       const prompt = buildEvalPrompt(maliciousQuestion, 'Light-dependent reactions', 'Chloroplasts');
       expect(prompt).not.toContain('<script>');
+    });
+  });
+
+  describe('OpenRouter API key rotation on 401 auth errors', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('rotates through all 5 keys on HTTP 401 without mislogging Network error', async () => {
+      const keys = ['key-0', 'key-1', 'key-2', 'key-3', 'key-4'];
+      const warnSpy = jest.spyOn(winston, 'warn').mockImplementation((() => winston) as any);
+      const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+        const auth = (init?.headers as Record<string, string>)?.Authorization;
+        if (auth === 'Bearer key-4') {
+          return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ error: { message: 'User not found.', code: 401 } }), { status: 401 });
+      });
+
+      const res = await fetchWithBackoff(
+        'https://openrouter.ai/api/v1/chat/completions',
+        { method: 'POST', headers: { Authorization: 'Bearer key-0' } },
+        keys.length - 1,
+        10,
+        0,
+        keys
+      );
+
+      expect(res.status).toBe(200);
+      expect(fetchSpy).toHaveBeenCalledTimes(5);
+      const warnMessages = warnSpy.mock.calls.map((c) => String(c[0]));
+      expect(warnMessages.some((m) => m.includes('Auth error 401'))).toBe(true);
+      expect(warnMessages.some((m) => m.includes('Network error'))).toBe(false);
+    });
+
+    it('throws HTTP 401 cleanly once all keys are exhausted', async () => {
+      const keys = ['bad-0', 'bad-1'];
+      jest.spyOn(winston, 'warn').mockImplementation((() => winston) as any);
+      jest.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+        new Response(JSON.stringify({ error: { message: 'User not found.', code: 401 } }), { status: 401 })
+      );
+
+      await expect(
+        fetchWithBackoff(
+          'https://openrouter.ai/api/v1/chat/completions',
+          { method: 'POST', headers: { Authorization: 'Bearer bad-0' } },
+          keys.length - 1,
+          10,
+          0,
+          keys
+        )
+      ).rejects.toThrow(/HTTP Error: 401.*User not found/);
     });
   });
 });

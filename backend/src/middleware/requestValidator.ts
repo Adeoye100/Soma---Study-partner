@@ -184,8 +184,9 @@ export const examValidation = {
       .isInt({ min: 1, max: 300 })
       .withMessage('Time limit must be between 1 and 300 minutes'),
     body('materials')
-      .isArray({ min: 1 })
-      .withMessage('At least one material is required'),
+      .optional()
+      .isArray({ max: 10 })
+      .withMessage('Materials must be an array with maximum 10 items'),
     body('materials.*.content')
       .notEmpty()
       .withMessage('Material content is required'),
@@ -195,10 +196,12 @@ export const examValidation = {
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         'application/vnd.openxmlformats-officedocument.presentationml.presentation',
         'text/plain',
+        'text/markdown',
         'image/png',
         'image/jpeg',
+        'image/webp',
       ])
-      .withMessage('Unsupported file type. Allowed: application/pdf, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/vnd.openxmlformats-officedocument.presentationml.presentation, text/plain, image/png, image/jpeg'),
+      .withMessage('Unsupported file type. Allowed: application/pdf, DOCX, PPTX, text/plain, text/markdown, image/png, image/jpeg, image/webp'),
     checkValidationResult
   ],
   

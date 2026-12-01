@@ -276,11 +276,17 @@ export class ExamOrchestrator {
   // ── evaluate ───────────────────────────────────────────────────────────────
 
   async evaluate(input: EvaluateInput): Promise<EvaluateOutput> {
+    const storedQuestions = input.examId
+      ? await this.store.getQuestions(input.examId).catch(() => [])
+      : [];
+    const storedById = new Map(storedQuestions.map(sq => [sq.id, sq]));
+
     const results = await Promise.all(
       input.questions.map(async q => {
         const userAnswer = input.answers[q.id] ?? '';
-        const qType = (q.question_type ?? q.type ?? 'OBJECTIVE').toUpperCase();
-        const correctAnswer = q.correct_answer ?? q.correctAnswer ?? '';
+        const storedQ = storedById.get(q.id);
+        const qType = (q.question_type ?? q.type ?? storedQ?.question_type ?? 'OBJECTIVE').toUpperCase();
+        const correctAnswer = q.correct_answer ?? q.correctAnswer ?? storedQ?.correct_answer ?? '';
 
         // Objective / True-False: direct comparison — no AI call
         if (qType === 'OBJECTIVE' || qType === 'TRUE_FALSE') {
@@ -480,6 +486,7 @@ export class ExamOrchestrator {
   async getExam(id: string, userId?: string) {
     const exam = await this.store.getExam(id, userId);
     if (!exam) return null;
+    if (userId && exam.user_id !== userId) return null;
     const questions = await this.store.getQuestions(id);
     return { exam, questions };
   }

@@ -8,14 +8,12 @@ interface AuthContextValue {
   session: Session | null;
   user: User | null;
   loading: boolean;
-  getToken: () => Promise<string | null>;
 }
 
 const AuthContext = createContext<AuthContextValue>({
   session: null,
   user: null,
   loading: true,
-  getToken: async () => null,
 });
 
 interface AuthProviderProps {
@@ -26,21 +24,17 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const { isLoaded: clerkLoaded, isSignedIn: clerkSignedIn, getToken: clerkGetToken } = useClerkAuth();
   const { user: clerkUser } = useClerkUser();
 
-  const resolveToken = useCallback(async (): Promise<string | null> => {
-    if (clerkSignedIn && clerkGetToken) {
-      const token = await clerkGetToken();
-      if (token) return token;
-    }
-    const { data: { session } } = await supabase.auth.getSession();
-    return session?.access_token ?? null;
+  const resolveClerkToken = useCallback(async (): Promise<string | null> => {
+    if (!clerkSignedIn || !clerkGetToken) return null;
+    return (await clerkGetToken()) ?? null;
   }, [clerkSignedIn, clerkGetToken]);
 
   useEffect(() => {
-    registerAuthTokenGetter(resolveToken);
+    registerAuthTokenGetter(resolveClerkToken);
     return () => {
       registerAuthTokenGetter(null);
     };
-  }, [resolveToken]);
+  }, [resolveClerkToken]);
 
   const [supabaseSession, setSupabaseSession] = useState<Session | null>(null);
   const [supabaseUser, setSupabaseUser] = useState<User | null>(null);
@@ -125,7 +119,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const effectiveLoading = !clerkLoaded || (supabaseLoading && !clerkSignedIn);
 
   return (
-    <AuthContext.Provider value={{ session: effectiveSession, user: effectiveUser, loading: effectiveLoading, getToken: resolveToken }}>
+    <AuthContext.Provider value={{ session: effectiveSession, user: effectiveUser, loading: effectiveLoading }}>
       {children}
     </AuthContext.Provider>
   );
