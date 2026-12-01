@@ -6,6 +6,10 @@ const HEARTBEAT_INTERVAL = 30 * 60 * 1000;
 export function useSessionHeartbeat(): void {
   useEffect(() => {
     const heartbeat = async (): Promise<void> => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        return;
+      }
+
       try {
         const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
 

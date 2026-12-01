@@ -200,9 +200,29 @@ export class FreeOcrService {
   async extractTextFromPdf(buffer: Buffer): Promise<ExtractionResult> {
     const startTime = Date.now();
     try {
-      const data = await pdfParse(buffer, { max: 20 });
-      const rawText = data.text ? data.text.trim() : '';
-      const pageCount = data.numpages || 1;
+      let rawText = '';
+      let pageCount = 1;
+
+      if (typeof pdfParse?.PDFParse === 'function') {
+        // pdf-parse v2 API
+        const parser = new pdfParse.PDFParse({ data: buffer });
+        try {
+          const result = await parser.getText({ first: 20, pageJoiner: '' });
+          rawText = typeof result?.text === 'string' ? result.text.trim() : '';
+          pageCount = Number(result?.total) || Number(result?.pages?.length) || 1;
+        } finally {
+          if (typeof parser.destroy === 'function') {
+            await parser.destroy().catch(() => {});
+          }
+        }
+      } else if (typeof pdfParse === 'function') {
+        // pdf-parse v1 fallback API
+        const data = await pdfParse(buffer, { max: 20 });
+        rawText = data?.text ? data.text.trim() : '';
+        pageCount = data?.numpages || 1;
+      } else {
+        throw new Error('pdf-parse module did not export PDFParse class or callable function');
+      }
 
       // Scan detection: if extracted text has fewer than 50 non-whitespace characters, treat as scanned PDF
       if (rawText.replace(/\s+/g, '').length < 50) {

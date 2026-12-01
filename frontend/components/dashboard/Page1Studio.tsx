@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { User } from '@supabase/supabase-js';
+import { useAuth as useClerkAuth } from '@clerk/react';
 import {
   Upload,
   FileText,
@@ -109,6 +110,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
   onExamStart,
   onFileUploaded
 }) => {
+  const { getToken } = useClerkAuth();
   const rawUserName = user.user_metadata?.full_name || user.email?.split('@')[0] || 'Learner';
   const nameParts = rawUserName.trim().split(/\s+/);
   const displayName = nameParts.length > 1 ? `${nameParts[0]} ${nameParts[1][0].toUpperCase()}.` : nameParts[0];
@@ -163,7 +165,8 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
       }
 
       try {
-        const textContent = await extractTextFromFile(file);
+        const authToken = await getToken().catch(() => null);
+        const textContent = await extractTextFromFile(file, authToken);
         newMaterials.push({
           name: file.name,
           content: textContent,
@@ -195,7 +198,9 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
           // ignore
         }
       } catch (err) {
-        errors.push(`Failed to extract text from ${file.name}`);
+        console.error(`[Page1Studio] File extraction failed for ${file.name}:`, err);
+        const reason = err instanceof Error && err.message ? err.message : 'Unexpected extraction error';
+        errors.push(`Failed to extract text from ${file.name}: ${reason}`);
       }
     }
 
@@ -241,7 +246,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
     setIsLoading(true);
 
     try {
-      const generatedQuestions = await generateExam(materials, finalConfig);
+      const generatedQuestions = await generateExam(finalConfig, materials);
       if (!generatedQuestions || generatedQuestions.length === 0) {
         throw new Error('No questions could be generated from the given prompt. Please refine the topics or attached materials.');
       }
@@ -265,7 +270,8 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
     if (!template.includes('{name}')) {
       return template;
     }
-    const [before, after] = template.split('{name}');
+    const [before, rawAfter] = template.split('{name}');
+    const after = name.endsWith('.') && rawAfter.startsWith('.') ? rawAfter.slice(1) : rawAfter;
     return (
       <>
         {before}
@@ -332,6 +338,9 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                   title: prev.title || `${e.target.value.slice(0, 30)} Exam`
                 }));
               }}
+              data-gramm="false"
+              data-gramm_editor="false"
+              data-enable-grammarly="false"
               placeholder="List specific topics (comma-separated), or leave blank to randomize questions from your attached materials..."
               className="studio-prompt-textarea w-full bg-transparent resize-none text-sm sm:text-base font-normal leading-relaxed text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:placeholder:text-zinc-400 placeholder:opacity-100 focus:outline-none py-1.5 min-h-[68px]"
             />
@@ -368,8 +377,13 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                 ref={fileInputRef}
                 type="file"
                 multiple
-                accept=".pdf,.png,.jpg,.jpeg,.webp,.txt"
-                onChange={(e) => e.target.files && handleProcessFiles(Array.from(e.target.files))}
+                accept=".pdf,.docx,.pptx,.png,.jpg,.jpeg,.webp,.txt,.md"
+                onChange={(e) => {
+                  if (e.target.files && e.target.files.length > 0) {
+                    void handleProcessFiles(Array.from(e.target.files));
+                    e.target.value = '';
+                  }
+                }}
                 className="hidden"
               />
               <button

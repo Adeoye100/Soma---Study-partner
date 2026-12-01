@@ -20,6 +20,7 @@ import jwt from 'jsonwebtoken';
 import { config } from '@/config';
 import { AuthenticationError, ExternalServiceError } from '@/shared/errors';
 import { logger } from '@/shared/utils/logger';
+import { isClerkTokenCandidate, verifyClerkToken } from './clerkAuthVerifier';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -525,6 +526,10 @@ export class AuthService {
   }
 
   async verifyToken(token: string): Promise<VerifiedUser> {
+    if (isClerkTokenCandidate(token)) {
+      return await verifyClerkToken(token);
+    }
+
     try {
       return await this.primaryAdapter.getUser(token);
     } catch (err: any) {

@@ -1,18 +1,17 @@
-import { supabase } from '../services/supabase';
+import { getAuthToken } from '../services/authToken';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
-const MAX_CONTENT_CHARS = 50_000;
 
-async function getAuthHeaders(): Promise<Record<string, string>> {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session?.access_token) {
-    throw new Error('Authentication required. Please sign in.');
+async function getAuthHeaders(explicitToken?: string | null): Promise<Record<string, string>> {
+  const token = await getAuthToken(explicitToken);
+  if (!token) {
+    throw new Error('Authentication required. Please sign in again.');
   }
-  return { Authorization: `Bearer ${session.access_token}` };
+  return { Authorization: `Bearer ${token}` };
 }
 
-export async function extractTextFromFile(file: File): Promise<string> {
-  const headers = await getAuthHeaders();
+export async function extractTextFromFile(file: File, token?: string | null): Promise<string> {
+  const headers = await getAuthHeaders(token);
   const formData = new FormData();
   formData.append('file', file);
 
@@ -24,9 +23,24 @@ export async function extractTextFromFile(file: File): Promise<string> {
 
   if (!response.ok) {
     const errBody = await response.json().catch(() => ({}));
-    throw new Error(errBody.error || errBody.message || errBody.detail || `File extraction failed (${response.status})`);
+    throw new Error(
+      errBody.error ||
+      errBody.message ||
+      errBody.detail ||
+      `File extraction failed (${response.status})`
+    );
   }
 
   const data = await response.json();
-  return data.extractedText || data.text || '';
+  const extractedText =
+    data?.data?.text ||
+    data?.extractedText ||
+    data?.text ||
+    '';
+
+  if (!extractedText || !String(extractedText).trim()) {
+    throw new Error('No readable text could be extracted from this file.');
+  }
+
+  return String(extractedText);
 }

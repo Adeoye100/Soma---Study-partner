@@ -1,4 +1,4 @@
-import { supabase } from './supabase';
+import { getAuthToken } from './authToken';
 import type { ExamConfig, Material, Question, UserAnswer, Evaluation } from '../types';
 import { ExamType, TimeIntensity, Difficulty } from '../types';
 
@@ -9,8 +9,7 @@ const MAX_CONTENT_CHARS = 50_000;
  * Generate exam questions by calling the backend API
  */
 export const generateExam = async (config: ExamConfig, materials: Material[]): Promise<Question[]> => {
-  const { data: { session } } = await supabase.auth.getSession();
-  const token = session?.access_token;
+  const token = await getAuthToken();
 
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
@@ -87,8 +86,7 @@ export const generateExam = async (config: ExamConfig, materials: Material[]): P
  * Evaluate a single answer by calling the backend API
  */
 export const evaluateAnswer = async (question: Question, userAnswer: string): Promise<Evaluation> => {
-  const { data: { session } } = await supabase.auth.getSession();
-  const token = session?.access_token;
+  const token = await getAuthToken();
 
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
@@ -126,8 +124,7 @@ export const evaluateExam = async (
   questions: Question[],
   userAnswers: string[]
 ): Promise<Evaluation[]> => {
-  const { data: { session } } = await supabase.auth.getSession();
-  const token = session?.access_token;
+  const token = await getAuthToken();
 
   const headers: HeadersInit = {
     'Content-Type': 'application/json',

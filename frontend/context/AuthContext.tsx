@@ -1,18 +1,21 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { Session, User } from '@supabase/supabase-js';
 import { useAuth as useClerkAuth, useUser as useClerkUser } from '@clerk/react';
 import { supabase } from '@/services/supabase';
+import { registerAuthTokenGetter } from '../services/authToken';
 
 interface AuthContextValue {
   session: Session | null;
   user: User | null;
   loading: boolean;
+  getToken: () => Promise<string | null>;
 }
 
 const AuthContext = createContext<AuthContextValue>({
   session: null,
   user: null,
   loading: true,
+  getToken: async () => null,
 });
 
 interface AuthProviderProps {
@@ -20,8 +23,24 @@ interface AuthProviderProps {
 }
 
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
-  const { isLoaded: clerkLoaded, isSignedIn: clerkSignedIn } = useClerkAuth();
+  const { isLoaded: clerkLoaded, isSignedIn: clerkSignedIn, getToken: clerkGetToken } = useClerkAuth();
   const { user: clerkUser } = useClerkUser();
+
+  const resolveToken = useCallback(async (): Promise<string | null> => {
+    if (clerkSignedIn && clerkGetToken) {
+      const token = await clerkGetToken();
+      if (token) return token;
+    }
+    const { data: { session } } = await supabase.auth.getSession();
+    return session?.access_token ?? null;
+  }, [clerkSignedIn, clerkGetToken]);
+
+  useEffect(() => {
+    registerAuthTokenGetter(resolveToken);
+    return () => {
+      registerAuthTokenGetter(null);
+    };
+  }, [resolveToken]);
 
   const [supabaseSession, setSupabaseSession] = useState<Session | null>(null);
   const [supabaseUser, setSupabaseUser] = useState<User | null>(null);
@@ -106,7 +125,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const effectiveLoading = !clerkLoaded || (supabaseLoading && !clerkSignedIn);
 
   return (
-    <AuthContext.Provider value={{ session: effectiveSession, user: effectiveUser, loading: effectiveLoading }}>
+    <AuthContext.Provider value={{ session: effectiveSession, user: effectiveUser, loading: effectiveLoading, getToken: resolveToken }}>
       {children}
     </AuthContext.Provider>
   );

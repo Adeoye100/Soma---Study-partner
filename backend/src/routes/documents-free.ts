@@ -18,9 +18,11 @@ const uploadLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+const MAX_UPLOAD_SIZE_BYTES = 15 * 1024 * 1024; // 15MB limit (aligned with frontend)
+
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
+  limits: { fileSize: MAX_UPLOAD_SIZE_BYTES },
   fileFilter: (_req, file, cb) => {
     const allowed = ['pdf', 'docx', 'pptx', 'txt', 'md', 'png', 'jpg', 'jpeg', 'webp'];
     const ext = file.originalname.split('.').pop()?.toLowerCase();
@@ -32,7 +34,7 @@ const upload = multer({
   }
 });
 
-const validator = new FileSecurityValidator(createFileValidationConfig(10 * 1024 * 1024, false));
+const validator = new FileSecurityValidator(createFileValidationConfig(MAX_UPLOAD_SIZE_BYTES, false));
 
 /**
  * @route   POST /api/documents/extract-text
@@ -68,7 +70,7 @@ router.post(
         });
         return res.status(400).json({
           success: false,
-          error: 'Invalid or unsupported file format',
+          error: validation.error?.message || 'Invalid or unsupported file format',
           code: validation.error?.code || 'VALIDATION_FAILED'
         });
       }
@@ -90,6 +92,7 @@ router.post(
 
       return res.status(200).json({
         success: true,
+        extractedText: extractionResult.text,
         data: {
           text: extractionResult.text,
           fileName: file.originalname,
