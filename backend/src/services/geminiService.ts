@@ -110,6 +110,58 @@ export async function fetchWithBackoff(
       return fetchWithBackoff(url, newOptions, retries - 1, backoff, nextKeyIndex, keysOverride);
     }
 
+    // Handle insufficient credits / max_tokens too large (402):
+    // 1) If OpenRouter reports an affordable token budget >= 512, clamp max_tokens and retry once.
+    // 2) Otherwise rotate to the next API key if available.
+    if (response.status === 402) {
+      const errorText = await response.text().catch(() => '');
+      const affordMatch = errorText.match(/can only afford\s+(\d+)/i);
+      const affordableTokens = affordMatch ? parseInt(affordMatch[1], 10) : 0;
+
+      if (affordableTokens >= 512 && typeof options.body === 'string') {
+        try {
+          const parsedBody = JSON.parse(options.body);
+          const safeMaxTokens = Math.max(512, Math.floor(affordableTokens * 0.9));
+          if (typeof parsedBody.max_tokens === 'number' && parsedBody.max_tokens > safeMaxTokens) {
+            winston.warn(
+              `[geminiService] Credit limit on API key ${localKeyIndex}: lowering max_tokens from ${parsedBody.max_tokens} to ${safeMaxTokens} (affordable: ${affordableTokens}).`
+            );
+            parsedBody.max_tokens = safeMaxTokens;
+            return fetchWithBackoff(
+              url,
+              { ...options, body: JSON.stringify(parsedBody) },
+              retries,
+              backoff,
+              localKeyIndex,
+              keysOverride
+            );
+          }
+        } catch {
+          // fall through to key rotation or error throw
+        }
+      }
+
+      if (retries > 0 && totalKeys > 1) {
+        winston.warn(
+          `Credit limit (402) on API key ${localKeyIndex}. Rotating to next key... (${retries} retries left)`
+        );
+        const nextKeyIndex = (localKeyIndex + 1) % totalKeys;
+        if (keysOverride === apiKeys) {
+          currentKeyIndex = nextKeyIndex;
+        }
+        const newOptions: RequestInit = {
+          ...options,
+          headers: {
+            ...(options.headers as Record<string, string>),
+            Authorization: `Bearer ${keysOverride[nextKeyIndex]}`,
+          },
+        };
+        return fetchWithBackoff(url, newOptions, retries - 1, backoff, nextKeyIndex, keysOverride);
+      }
+
+      throw new NonRetryableHttpError(402, `HTTP Error: 402 - ${errorText}`);
+    }
+
     // Handle Rate Limits (429) or Server Errors (503/500)
     if ((response.status === 429 || response.status >= 500) && retries > 0) {
       winston.warn(`Error ${response.status} on API key ${localKeyIndex}. Retrying in ${backoff}ms... (${retries} retries left)`);
@@ -168,57 +220,102 @@ export async function fetchWithBackoff(
 }
 
 /**
- * Call OpenRouter API with enhanced error handling
+ * Call OpenRouter API across an ordered list of candidate models, automatically
+ * failing over on HTTP 404 (deprecated or unavailable model).
+ */
+export async function callOpenRouterWithModels(
+  messages: any[],
+  models: string[],
+  responseFormat?: { type: 'json_object' },
+  keysOverride: string[] = apiKeys
+): Promise<any> {
+  if (keysOverride.length === 0) {
+    throw new AIServiceError('No OpenRouter API keys configured. Set OPENROUTER_API_KEYS in backend/.env.');
+  }
+
+  const candidateModels = Array.from(new Set(models.map((m) => m.trim()).filter(Boolean)));
+  if (candidateModels.length === 0) {
+    throw new AIServiceError('No OpenRouter model configured. Set OPENROUTER_MODEL in backend/.env.');
+  }
+
+  const url = 'https://openrouter.ai/api/v1/chat/completions';
+  let lastError: unknown;
+
+  for (let i = 0; i < candidateModels.length; i++) {
+    const model = candidateModels[i];
+    const startKeyIndex = keysOverride === apiKeys ? currentKeyIndex : 0;
+    const apiKey = keysOverride[startKeyIndex];
+
+    const requestBody: any = {
+      model,
+      messages,
+      temperature: 0.7,
+      top_p: 0.95,
+      max_tokens: config.openRouterMaxTokens,
+    };
+
+    const isFreeRouterModel = model.endsWith(':free') || model === 'openrouter/free';
+    if (responseFormat && !isFreeRouterModel) {
+      requestBody.response_format = responseFormat;
+    }
+
+    const options: RequestInit = {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`,
+        'HTTP-Referer': 'https://smart-examination.app',
+        'X-Title': 'Smart Examination App',
+      },
+      body: JSON.stringify(requestBody),
+    };
+
+    try {
+      const maxRetries = Math.max(keysOverride.length - 1, 3);
+      const response = await fetchWithBackoff(url, options, maxRetries, 1000, startKeyIndex, keysOverride);
+      const data = (await response.json()) as any;
+
+      if (data.error) {
+        throw new Error(data.error?.message || 'API Error');
+      }
+
+      return data;
+    } catch (error) {
+      lastError = error;
+      const shouldFailoverModel =
+        error instanceof NonRetryableHttpError && (error.status === 404 || error.status === 402);
+
+      if (shouldFailoverModel && i < candidateModels.length - 1) {
+        winston.warn(
+          `[geminiService] OpenRouter model "${model}" failed (HTTP ${error.status}). Falling back to "${candidateModels[i + 1]}".`
+        );
+        continue;
+      }
+
+      const activeKeyIdx = keysOverride === apiKeys ? currentKeyIndex : 0;
+      winston.error(`Failed to fetch from OpenRouter with key ${activeKeyIdx}:`, error);
+      throw new AIServiceError(`AI Service error: ${(error as Error).message}`, {
+        apiKeyIndex: activeKeyIdx,
+        model,
+      });
+    }
+  }
+
+  throw new AIServiceError(`AI Service error: ${(lastError as Error)?.message || 'All models failed'}`);
+}
+
+/**
+ * Call OpenRouter API with enhanced error handling and model fallback
  */
 async function callOpenRouter(
   messages: any[],
   responseFormat?: { type: 'json_object' }
 ): Promise<any> {
-  if (apiKeys.length === 0) {
-    throw new AIServiceError('No OpenRouter API keys configured. Set OPENROUTER_API_KEYS in backend/.env.');
-  }
-
-  const startKeyIndex = currentKeyIndex;
-  const apiKey = apiKeys[startKeyIndex];
-  const url = 'https://openrouter.ai/api/v1/chat/completions';
-  
-  const requestBody: any = {
-    model: config.openRouterModel,
+  return callOpenRouterWithModels(
     messages,
-    temperature: 0.7,
-    top_p: 0.95,
-    max_tokens: 8192,
-  };
-
-  if (responseFormat) {
-    requestBody.response_format = responseFormat;
-  }
-
-  const options: RequestInit = {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${apiKey}`,
-      "HTTP-Referer": "https://smart-examination.app", // Optional, for OpenRouter rankings
-      "X-Title": "Smart Examination App", // Optional, for OpenRouter rankings
-    },
-    body: JSON.stringify(requestBody)
-  };
-
-  try {
-    const maxRetries = Math.max(apiKeys.length - 1, 3);
-    const response = await fetchWithBackoff(url, options, maxRetries, 1000, startKeyIndex);
-    const data = await response.json() as any;
-
-    if (data.error) {
-      throw new Error(data.error?.message || `API Error`);
-    }
-
-    return data;
-  } catch (error) {
-    winston.error(`Failed to fetch from OpenRouter with key ${currentKeyIndex}:`, error);
-    throw new AIServiceError(`AI Service error: ${(error as Error).message}`, { apiKeyIndex: currentKeyIndex });
-  }
+    [config.openRouterModel, ...config.openRouterFallbackModels],
+    responseFormat
+  );
 }
 
 const buildExamPrompt = (

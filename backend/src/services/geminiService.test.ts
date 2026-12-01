@@ -1,5 +1,6 @@
 import { TextSanitizer } from '@/services/file-processing/TextSanitizer';
-import { fetchWithBackoff } from '@/services/geminiService';
+import { fetchWithBackoff, callOpenRouterWithModels } from '@/services/geminiService';
+import { config } from '@/config';
 import winston from 'winston';
 
 /**
@@ -188,6 +189,128 @@ ${sa}
           keys
         )
       ).rejects.toThrow(/HTTP Error: 401.*User not found/);
+    });
+  });
+
+  describe('OpenRouter model configuration and 404 fallback', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('uses active google/gemini-2.5-flash-lite model instead of retired models', () => {
+      expect(config.openRouterModel).not.toBe('google/gemini-2.0-flash-001');
+      expect(config.openRouterModel).not.toBe('google/gemini-2.5-flash');
+      expect(config.openRouterModel).toBe('google/gemini-2.5-flash-lite');
+      expect(config.openRouterMaxTokens).toBeLessThanOrEqual(4096);
+    });
+
+    it('clamps max_tokens automatically when OpenRouter returns HTTP 402 with an affordable token budget', async () => {
+      jest.spyOn(winston, 'warn').mockImplementation((() => winston) as any);
+      const requestedMaxTokens: number[] = [];
+
+      jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body || '{}'));
+        requestedMaxTokens.push(body.max_tokens);
+
+        if (body.max_tokens > 3000) {
+          return new Response(
+            JSON.stringify({
+              error: {
+                message: 'This request requires more credits, or fewer max_tokens. You requested up to 4096 tokens, but can only afford 2800.',
+                code: 402,
+              },
+            }),
+            { status: 402 }
+          );
+        }
+
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: '{"questions": []}' } }] }),
+          { status: 200 }
+        );
+      });
+
+      const data = await callOpenRouterWithModels(
+        [{ role: 'user', content: 'Generate 1 question' }],
+        ['google/gemini-2.5-flash-lite'],
+        undefined,
+        ['test-key-0']
+      );
+
+      expect(requestedMaxTokens).toEqual([4096, 2520]);
+      expect(data.choices[0].message.content).toBe('{"questions": []}');
+    });
+
+    it('falls back to a free model when paid model returns HTTP 402 with zero affordable tokens', async () => {
+      jest.spyOn(winston, 'warn').mockImplementation((() => winston) as any);
+      const requestedModels: string[] = [];
+
+      jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body || '{}'));
+        requestedModels.push(body.model);
+
+        if (body.model === 'google/gemini-2.5-flash-lite') {
+          return new Response(
+            JSON.stringify({
+              error: { message: 'Insufficient credits. You can only afford 0 tokens.', code: 402 },
+            }),
+            { status: 402 }
+          );
+        }
+
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: '{"questions": []}' } }] }),
+          { status: 200 }
+        );
+      });
+
+      const data = await callOpenRouterWithModels(
+        [{ role: 'user', content: 'Generate 1 question' }],
+        ['google/gemini-2.5-flash-lite', 'google/gemma-4-31b-it:free'],
+        undefined,
+        ['test-key-0']
+      );
+
+      expect(requestedModels).toEqual(['google/gemini-2.5-flash-lite', 'google/gemma-4-31b-it:free']);
+      expect(data.choices[0].message.content).toBe('{"questions": []}');
+    });
+
+    it('falls back to the next available model when OpenRouter returns HTTP 404 for a retired model', async () => {
+      jest.spyOn(winston, 'warn').mockImplementation((() => winston) as any);
+      jest.spyOn(winston, 'error').mockImplementation((() => winston) as any);
+
+      const requestedModels: string[] = [];
+      jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body || '{}'));
+        requestedModels.push(body.model);
+
+        if (body.model === 'google/gemini-2.0-flash-001') {
+          return new Response(
+            JSON.stringify({
+              error: {
+                message: 'google/gemini-2.0-flash-001 is no longer available on OpenRouter: no provider serves this model anymore.',
+                code: 404,
+              },
+            }),
+            { status: 404 }
+          );
+        }
+
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: '{"questions": []}' } }] }),
+          { status: 200 }
+        );
+      });
+
+      const data = await callOpenRouterWithModels(
+        [{ role: 'user', content: 'Generate 1 question' }],
+        ['google/gemini-2.0-flash-001', 'google/gemini-2.5-flash'],
+        undefined,
+        ['test-key-0']
+      );
+
+      expect(requestedModels).toEqual(['google/gemini-2.0-flash-001', 'google/gemini-2.5-flash']);
+      expect(data.choices[0].message.content).toBe('{"questions": []}');
     });
   });
 });

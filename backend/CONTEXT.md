@@ -36,7 +36,7 @@ The deep module (`modules/exam-orchestrator/index.ts`) that owns the Exam lifecy
 The persistence seam (`seams/soma-store.ts`). Two adapters: `SupabaseStoreAdapter` (production, Supabase Postgres + RLS) and `InMemoryStoreAdapter` (deterministic test fake, Map-backed). _Not yet wired._
 
 **AI Inference**  
-Calling the OpenRouter API (model: `google/gemini-2.0-flash-001` by default) for Exam generation and written-answer Evaluation. Currently lives in `services/geminiService.ts` (747 LOC). Key rotation and exponential-backoff retry are internal to that module.
+Calling the OpenRouter API (model: `google/gemini-2.5-flash-lite` by default) for Exam generation and written-answer Evaluation. Currently lives in `services/geminiService.ts` (747 LOC). Key rotation and exponential-backoff retry are internal to that module.
 
 **Proctoring Session**  
 Webcam monitoring during an Exam. The frontend sends frames every 2 s to the Python proctoring service at `http://localhost:8000/api/proctoring/analyze-frame`.

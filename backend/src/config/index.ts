@@ -31,6 +31,8 @@ interface Config {
   
   openRouterApiKeys: string[];
   openRouterModel: string;
+  openRouterFallbackModels: string[];
+  openRouterMaxTokens: number;
   
   rateLimitWindowMs: number;
   rateLimitMaxRequests: number;
@@ -120,7 +122,19 @@ export const config: Config = {
   bcryptRounds: getOptionalEnvVarAsNumber('BCRYPT_ROUNDS', 12),
   
   openRouterApiKeys: getEnvVarAsArray('OPENROUTER_API_KEYS'),
-  openRouterModel: getOptionalEnvVar('OPENROUTER_MODEL', 'google/gemini-2.0-flash-001'),
+  openRouterModel: getOptionalEnvVar('OPENROUTER_MODEL', 'google/gemini-2.5-flash-lite'),
+  openRouterFallbackModels: (() => {
+    const configured = getEnvVarAsArray('OPENROUTER_FALLBACK_MODELS');
+    return configured.length > 0
+      ? configured
+      : [
+          'google/gemini-2.5-flash-lite',
+          'google/gemini-3.1-flash-lite',
+          'google/gemma-4-31b-it:free',
+          'openrouter/free',
+        ];
+  })(),
+  openRouterMaxTokens: getOptionalEnvVarAsNumber('OPENROUTER_MAX_TOKENS', 4096),
   
   rateLimitWindowMs: getOptionalEnvVarAsNumber('RATE_LIMIT_WINDOW_MS', 900000),
   rateLimitMaxRequests: getOptionalEnvVarAsNumber('RATE_LIMIT_MAX_REQUESTS', 100),
