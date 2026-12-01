@@ -272,15 +272,16 @@ export async function callOpenRouterWithModels(
     const startKeyIndex = keysOverride === apiKeys ? currentKeyIndex : 0;
     const apiKey = keysOverride[startKeyIndex];
 
+    const isFreeRouterModel = model.endsWith(':free') || model === 'openrouter/free';
     const requestBody: any = {
       model,
       messages,
       temperature: 0.7,
       top_p: 0.95,
-      max_tokens: config.openRouterMaxTokens,
+      // Paid models respect openRouterMaxTokens (credit-safe); $0 free models get 8192 to avoid length truncation
+      max_tokens: isFreeRouterModel ? Math.max(config.openRouterMaxTokens, 8192) : config.openRouterMaxTokens,
     };
 
-    const isFreeRouterModel = model.endsWith(':free') || model === 'openrouter/free';
     if (responseFormat && !isFreeRouterModel) {
       requestBody.response_format = responseFormat;
     }
@@ -560,52 +561,165 @@ No trailing commas.
 No comments inside the JSON.`
 }
 
-function parseGeminiResponse(
+/**
+ * Safely clean common LLM JSON blemishes (trailing commas, raw control chars inside strings)
+ * without corrupting colons or quotes inside string values.
+ */
+function sanitizeJsonString(raw: string): string {
+  // Remove trailing commas before ] or }
+  let result = raw.replace(/,\s*([}\]])/g, '$1');
+
+  // Escape literal newlines/tabs that appear inside JSON string literals
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < result.length; i++) {
+    const ch = result[i];
+    if (inString) {
+      if (escaped) {
+        out += ch;
+        escaped = false;
+      } else if (ch === '\\') {
+        out += ch;
+        escaped = true;
+      } else if (ch === '"') {
+        out += ch;
+        inString = false;
+      } else if (ch === '\n') {
+        out += '\\n';
+      } else if (ch === '\r') {
+        out += '\\r';
+      } else if (ch === '\t') {
+        out += '\\t';
+      } else {
+        out += ch;
+      }
+    } else {
+      if (ch === '"') inString = true;
+      out += ch;
+    }
+  }
+  return out;
+}
+
+/**
+ * String-aware brace-depth scanner that extracts every complete top-level `{ ... }`
+ * JSON object from a potentially truncated or comma-broken LLM JSON array.
+ */
+function extractCompleteJsonObjects(text: string): any[] {
+  const start = text.indexOf('[');
+  const source = start >= 0 ? text.slice(start + 1) : text;
+
+  const objects: any[] = [];
+  let inString = false;
+  let escaped = false;
+  let depth = 0;
+  let objStart = -1;
+
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      if (depth === 0) objStart = i;
+      depth++;
+    } else if (ch === '}') {
+      if (depth > 0) {
+        depth--;
+        if (depth === 0 && objStart >= 0) {
+          const slice = source.slice(objStart, i + 1);
+          try {
+            const parsed = JSON.parse(sanitizeJsonString(slice));
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              objects.push(parsed);
+            }
+          } catch {
+            // Skip malformed individual object and continue scanning
+          }
+          objStart = -1;
+        }
+      }
+    }
+  }
+
+  return objects;
+}
+
+export function parseGeminiResponse(
   rawText: string,
   config: { type: string; subject: string; difficulty: string }
 ): Question[] {
 
-  // Step 1 — Clean the raw text
-  let cleaned = rawText
+  // Step 1 — Strip markdown fences and leading prose without truncating incomplete arrays
+  const cleaned = rawText
     .replace(/```json\s*/gi, '')
     .replace(/```\s*/gi, '')
-    .replace(/^\s*Here(?:'s| are| is)[^[]*(\[)/s, '$1')
-    .replace(/\]\s*[^[\]]*$/s, ']')
     .trim()
 
-  // Step 2 — Find the JSON array boundaries
+  // Step 2 — Locate array or wrapper object
   const startIndex = cleaned.indexOf('[')
   const endIndex   = cleaned.lastIndexOf(']')
 
-  if (startIndex === -1 || endIndex === -1 
-      || startIndex >= endIndex) {
+  if (startIndex === -1) {
     throw new Error(
       `Gemini response contained no valid JSON array.\n` +
       `Raw response preview: ${rawText.slice(0, 500)}`
     )
   }
 
-  const jsonStr = cleaned.slice(startIndex, endIndex + 1)
+  // Step 3 — Parse the JSON (with safe repair and truncated-array object salvage)
+  let questions: any[] = []
+  let parseError: any = null
 
-  // Step 3 — Parse the JSON
-  let questions: any[]
-  try {
-    questions = JSON.parse(jsonStr)
-  } catch (parseError: any) {
-    // Attempt to fix common JSON issues
-    const fixed = jsonStr
-      .replace(/,\s*]/g, ']')           // trailing commas
-      .replace(/,\s*}/g, '}')           // trailing commas in objects
-      .replace(/(['"])?([a-zA-Z_]+)(['"])?\s*:/g, '"$2":') // unquoted keys
-      .replace(/:\s*'([^']*)'/g, ': "$1"') // single quoted values
-
+  if (endIndex > startIndex) {
+    const jsonStr = cleaned.slice(startIndex, endIndex + 1)
     try {
-      questions = JSON.parse(fixed)
-    } catch {
+      const parsed = JSON.parse(jsonStr)
+      if (Array.isArray(parsed)) {
+        questions = parsed
+      } else if (parsed && Array.isArray(parsed.questions)) {
+        questions = parsed.questions
+      }
+    } catch (err: any) {
+      parseError = err
+      try {
+        const repaired = sanitizeJsonString(jsonStr)
+        const parsed = JSON.parse(repaired)
+        if (Array.isArray(parsed)) {
+          questions = parsed
+        }
+      } catch {
+        // Fall through to object-level salvage below
+      }
+    }
+  }
+
+  // Fallback: salvage every complete question object (handles truncated output,
+  // missing commas between objects, or trailing partial fragments after options `[...]`)
+  if (questions.length === 0) {
+    const salvaged = extractCompleteJsonObjects(cleaned)
+    if (salvaged.length > 0) {
+      winston.warn(
+        `[parseGemini] Salvaged ${salvaged.length} complete question(s) from partially malformed/truncated AI JSON.`
+      )
+      questions = salvaged
+    } else {
+      const previewSource = endIndex > startIndex ? cleaned.slice(startIndex, endIndex + 1) : cleaned
       throw new Error(
         `Failed to parse Gemini JSON response.\n` +
-        `Parse error: ${parseError.message}\n` +
-        `JSON preview: ${jsonStr.slice(0, 500)}`
+        `Parse error: ${parseError?.message || 'Unable to parse JSON array'}\n` +
+        `JSON preview: ${previewSource.slice(0, 500)}`
       )
     }
   }
@@ -775,11 +889,12 @@ function parseGeminiResponse(
   })
 }
 
-async function generateWithRetry(
+async function generateAndParseWithRetry(
   prompt: string,
+  parseConfig: { type: string; subject: string; difficulty: string },
   maxRetries = 2
-): Promise<string> {
-  let lastError: Error | null = null
+): Promise<Question[]> {
+  let lastError: Error | null = null;
 
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
@@ -787,28 +902,31 @@ async function generateWithRetry(
         { role: 'system', content: 'You are an expert exam generator. Output only valid JSON.' },
         { role: 'user', content: prompt }
       ], { type: 'json_object' });
-      
+
       const text = response.choices?.[0]?.message?.content || '';
 
-      // Quick sanity check before returning
-      if (!text.includes('[') || !text.includes(']')) {
+      if (!text.includes('[')) {
         throw new Error(
           `Response does not contain a JSON array. ` +
           `Preview: ${text.slice(0, 200)}`
-        )
+        );
       }
 
-      return text
+      winston.info('[exam/generate] Gemini raw response preview: ' + text.slice(0, 500));
+
+      const parsed = parseGeminiResponse(text, parseConfig);
+      if (parsed.length === 0) {
+        throw new Error('Parsed 0 valid questions from AI response.');
+      }
+
+      return parsed;
     } catch (err: any) {
-      lastError = err
-      winston.warn(
-        `[Gemini] Attempt ${attempt} failed: ${err.message}`
-      )
+      lastError = err;
+      winston.warn(`[Gemini] Attempt ${attempt} failed: ${err.message}`);
 
       if (attempt < maxRetries) {
-        // On retry, append stricter instruction
-        prompt += `\n\nCRITICAL: Your previous response was invalid JSON. Return ONLY the JSON array. No other text. Start with [ and end with ].`
-        await new Promise(r => setTimeout(r, 1000 * attempt))
+        prompt += `\n\nCRITICAL: Your previous response was invalid or truncated JSON. Return ONLY a complete, valid JSON array. No other text. Start with [ and end with ].`;
+        await new Promise(r => setTimeout(r, 1000 * attempt));
       }
     }
   }
@@ -816,7 +934,7 @@ async function generateWithRetry(
   throw new Error(
     `Gemini failed after ${maxRetries} attempts. ` +
     `Last error: ${lastError?.message}`
-  )
+  );
 }
 
 export const generateExam = async (config: ExamConfig, materials: Material[]): Promise<Question[]> => {
@@ -828,13 +946,9 @@ export const generateExam = async (config: ExamConfig, materials: Material[]): P
     difficulty: config.difficulty,
     numQuestions: config.numQuestions,
     ...(config.timeLimit !== undefined && { timeLimit: config.timeLimit })
-  })
+  });
 
-  const rawText = await generateWithRetry(prompt);
-  
-  winston.info('[exam/generate] Gemini raw response preview: ' + rawText.slice(0, 500));
-
-  return parseGeminiResponse(rawText, {
+  return generateAndParseWithRetry(prompt, {
     type: config.type,
     subject: config.subject || 'General',
     difficulty: config.difficulty

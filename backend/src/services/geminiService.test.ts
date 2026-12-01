@@ -1,5 +1,5 @@
 import { TextSanitizer } from '@/services/file-processing/TextSanitizer';
-import { fetchWithBackoff, callOpenRouterWithModels } from '@/services/geminiService';
+import { fetchWithBackoff, callOpenRouterWithModels, parseGeminiResponse } from '@/services/geminiService';
 import { config } from '@/config';
 import winston from 'winston';
 
@@ -379,6 +379,73 @@ ${sa}
 
       expect(requestedModels).toEqual(['openrouter/free', 'baidu/ernie-5.5-flash-preview:free']);
       expect(data.choices[0].message.content).toBe('[{"question_text":"ok"}]');
+    });
+  });
+
+  describe('parseGeminiResponse resilience against truncated and slightly malformed LLM JSON', () => {
+    const parseConfig = { type: 'OBJECTIVE', subject: 'Software Engineering', difficulty: 'medium' };
+
+    it('salvages complete questions when the AI response is truncated mid-object after an options array', () => {
+      // Exact failure pattern: lastIndexOf(']') hits the truncated 2nd question's options closing bracket
+      const truncatedResponse = `[
+  {
+    "question_text": "Explain why global variables are a security risk in a procedural student-grade system.",
+    "question_type": "OBJECTIVE",
+    "options": [
+      "Because global variables automatically encrypt grade records.",
+      "Because global variables are accessible from any function, allowing unauthorized modification.",
+      "Because global variables double the memory footprint of every loop.",
+      "Because global variables prevent compilation in strict mode."
+    ],
+    "correct_answer": "Because global variables are accessible from any function, allowing unauthorized modification.",
+    "explanation": "Global state can be mutated by any routine without access control.",
+    "difficulty": "medium",
+    "topic": "Security & Encapsulation",
+    "order_index": 1,
+    "points": 2,
+    "subject": "Software Engineering"
+  },
+  {
+    "question_text": "What is encapsulation in OOP?",
+    "question_type": "OBJECTIVE",
+    "options": [
+      "Bundling data with the methods that operate on that data.",
+      "Deleting unused classes at runtime.",
+      "Compiling code into bytecode.",
+      "Storing all state in global arrays."
+    ]
+    "correct_answer": "Bundling data`;
+
+      const parsed = parseGeminiResponse(truncatedResponse, parseConfig);
+      expect(parsed.length).toBeGreaterThanOrEqual(1);
+      expect(parsed[0].question_text).toContain('global variables');
+      expect(parsed[0].options).toHaveLength(4);
+    });
+
+    it('repairs trailing commas without corrupting colons inside string values', () => {
+      const withColonAndTrailingComma = `[
+  {
+    "question_text": "Note: why does encapsulation protect student grades?",
+    "question_type": "OBJECTIVE",
+    "options": [
+      "Rule: it restricts direct field access via private modifiers.",
+      "Rule: it copies fields into global memory.",
+      "Rule: it removes all type checks.",
+      "Rule: it disables database transactions."
+    ],
+    "correct_answer": "Rule: it restricts direct field access via private modifiers.",
+    "explanation": "Key point: private fields prevent unauthorized mutation.",
+    "difficulty": "medium",
+    "topic": "Encapsulation",
+    "order_index": 1,
+    "points": 2,
+    "subject": "Software Engineering",
+  },
+]`;
+
+      const parsed = parseGeminiResponse(withColonAndTrailingComma, parseConfig);
+      expect(parsed).toHaveLength(1);
+      expect(parsed[0].question_text).toBe('Note: why does encapsulation protect student grades?');
     });
   });
 });
