@@ -219,9 +219,24 @@ export async function fetchWithBackoff(
   }
 }
 
+class EmptyModelResponseError extends Error {
+  constructor(public readonly model: string, public readonly finishReason?: string) {
+    super(`OpenRouter model "${model}" returned empty content (finish_reason: ${finishReason || 'unknown'})`);
+    this.name = 'EmptyModelResponseError';
+  }
+}
+
+// Temporary cooldown for models that failed with 402 (credits exhausted) or 404 (retired)
+// so retry attempts and subsequent requests skip dead paid models immediately.
+const modelCooldownUntil = new Map<string, number>();
+
+export function clearModelCooldowns(): void {
+  modelCooldownUntil.clear();
+}
+
 /**
  * Call OpenRouter API across an ordered list of candidate models, automatically
- * failing over on HTTP 404 (deprecated or unavailable model).
+ * failing over on HTTP 404, 402, 429, 5xx, or empty/reasoning-only responses.
  */
 export async function callOpenRouterWithModels(
   messages: any[],
@@ -233,9 +248,20 @@ export async function callOpenRouterWithModels(
     throw new AIServiceError('No OpenRouter API keys configured. Set OPENROUTER_API_KEYS in backend/.env.');
   }
 
-  const candidateModels = Array.from(new Set(models.map((m) => m.trim()).filter(Boolean)));
-  if (candidateModels.length === 0) {
+  const dedupedModels = Array.from(new Set(models.map((m) => m.trim()).filter(Boolean)));
+  if (dedupedModels.length === 0) {
     throw new AIServiceError('No OpenRouter model configured. Set OPENROUTER_MODEL in backend/.env.');
+  }
+
+  const now = Date.now();
+  const useCooldowns = keysOverride === apiKeys;
+  let candidateModels = useCooldowns
+    ? dedupedModels.filter((m) => (modelCooldownUntil.get(m) ?? 0) <= now)
+    : dedupedModels;
+
+  if (candidateModels.length === 0) {
+    // All models were cooled down; reset and try the full list once to self-heal
+    candidateModels = dedupedModels;
   }
 
   const url = 'https://openrouter.ai/api/v1/chat/completions';
@@ -271,23 +297,48 @@ export async function callOpenRouterWithModels(
     };
 
     try {
-      const maxRetries = Math.max(keysOverride.length - 1, 3);
-      const response = await fetchWithBackoff(url, options, maxRetries, 1000, startKeyIndex, keysOverride);
+      const hasNextModel = i < candidateModels.length - 1;
+      // When fallback models are available, fail over quickly on upstream 429/5xx
+      // instead of burning 15s+ retrying a single rate-limited provider pool.
+      const maxRetries = hasNextModel ? Math.min(keysOverride.length - 1, 1) : Math.max(keysOverride.length - 1, 3);
+      const initialBackoff = hasNextModel ? 400 : 1000;
+      const response = await fetchWithBackoff(url, options, maxRetries, initialBackoff, startKeyIndex, keysOverride);
       const data = (await response.json()) as any;
 
       if (data.error) {
         throw new Error(data.error?.message || 'API Error');
       }
 
+      const content = data?.choices?.[0]?.message?.content;
+      if (typeof content !== 'string' || !content.trim()) {
+        const finishReason = data?.choices?.[0]?.finish_reason;
+        throw new EmptyModelResponseError(model, finishReason);
+      }
+
       return data;
     } catch (error) {
       lastError = error;
+
+      if (useCooldowns && error instanceof NonRetryableHttpError) {
+        if (error.status === 402) {
+          modelCooldownUntil.set(model, Date.now() + 5 * 60 * 1000); // 5 min cooldown for out-of-credit paid model
+        } else if (error.status === 404) {
+          modelCooldownUntil.set(model, Date.now() + 60 * 60 * 1000); // 1 hr cooldown for retired model
+        }
+      }
+
       const shouldFailoverModel =
-        error instanceof NonRetryableHttpError && (error.status === 404 || error.status === 402);
+        error instanceof EmptyModelResponseError ||
+        (error instanceof NonRetryableHttpError &&
+          (error.status === 404 || error.status === 402 || error.status === 429 || error.status >= 500));
 
       if (shouldFailoverModel && i < candidateModels.length - 1) {
+        const reason =
+          error instanceof EmptyModelResponseError
+            ? `empty content (${error.finishReason || 'unknown'})`
+            : `HTTP ${(error as NonRetryableHttpError).status}`;
         winston.warn(
-          `[geminiService] OpenRouter model "${model}" failed (HTTP ${error.status}). Falling back to "${candidateModels[i + 1]}".`
+          `[geminiService] OpenRouter model "${model}" failed (${reason}). Falling back to "${candidateModels[i + 1]}".`
         );
         continue;
       }

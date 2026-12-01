@@ -130,6 +130,8 @@ export const config: Config = {
       : [
           'google/gemini-2.5-flash-lite',
           'google/gemini-3.1-flash-lite',
+          'baidu/ernie-5.5-flash-preview:free',
+          'google/gemma-4-26b-a4b-it:free',
           'google/gemma-4-31b-it:free',
           'openrouter/free',
         ];

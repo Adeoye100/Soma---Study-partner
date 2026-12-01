@@ -312,5 +312,73 @@ ${sa}
       expect(requestedModels).toEqual(['google/gemini-2.0-flash-001', 'google/gemini-2.5-flash']);
       expect(data.choices[0].message.content).toBe('{"questions": []}');
     });
+
+    it('falls back to the next free model when an upstream free model returns HTTP 429', async () => {
+      jest.spyOn(winston, 'warn').mockImplementation((() => winston) as any);
+      const requestedModels: string[] = [];
+
+      jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body || '{}'));
+        requestedModels.push(body.model);
+
+        if (body.model === 'google/gemma-4-31b-it:free') {
+          return new Response(
+            JSON.stringify({
+              error: { message: 'google/gemma-4-31b-it:free is temporarily rate-limited upstream.', code: 429 },
+            }),
+            { status: 429 }
+          );
+        }
+
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: '{"questions": []}' } }] }),
+          { status: 200 }
+        );
+      });
+
+      const data = await callOpenRouterWithModels(
+        [{ role: 'user', content: 'Generate 1 question' }],
+        ['google/gemma-4-31b-it:free', 'openrouter/free'],
+        undefined,
+        ['test-key-0']
+      );
+
+      expect(requestedModels).toEqual(['google/gemma-4-31b-it:free', 'openrouter/free']);
+      expect(data.choices[0].message.content).toBe('{"questions": []}');
+    });
+
+    it('falls back to the next model when openrouter/free returns empty content from a reasoning model', async () => {
+      jest.spyOn(winston, 'warn').mockImplementation((() => winston) as any);
+      const requestedModels: string[] = [];
+
+      jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body || '{}'));
+        requestedModels.push(body.model);
+
+        if (body.model === 'openrouter/free') {
+          return new Response(
+            JSON.stringify({
+              choices: [{ finish_reason: 'length', message: { content: '', reasoning: 'thinking...' } }],
+            }),
+            { status: 200 }
+          );
+        }
+
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: '[{"question_text":"ok"}]' } }] }),
+          { status: 200 }
+        );
+      });
+
+      const data = await callOpenRouterWithModels(
+        [{ role: 'user', content: 'Generate 1 question' }],
+        ['openrouter/free', 'baidu/ernie-5.5-flash-preview:free'],
+        undefined,
+        ['test-key-0']
+      );
+
+      expect(requestedModels).toEqual(['openrouter/free', 'baidu/ernie-5.5-flash-preview:free']);
+      expect(data.choices[0].message.content).toBe('[{"question_text":"ok"}]');
+    });
   });
 });

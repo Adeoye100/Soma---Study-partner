@@ -167,10 +167,27 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
       try {
         const authToken = await getToken().catch(() => null);
         const textContent = await extractTextFromFile(file, authToken);
+        const ext = file.name.split('.').pop()?.toLowerCase() || '';
+        const extMimeMap: Record<string, string> = {
+          pdf: 'application/pdf',
+          docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+          txt: 'text/plain',
+          md: 'text/markdown',
+          png: 'image/png',
+          jpg: 'image/jpeg',
+          jpeg: 'image/jpeg',
+          webp: 'image/webp',
+        };
+        const resolvedMimeType =
+          file.type && file.type !== 'application/octet-stream'
+            ? file.type
+            : extMimeMap[ext] || 'text/plain';
+
         newMaterials.push({
           name: file.name,
           content: textContent,
-          mimeType: file.type || 'text/plain'
+          mimeType: resolvedMimeType
         });
 
         // Record into history
