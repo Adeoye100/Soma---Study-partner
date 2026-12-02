@@ -9,11 +9,12 @@ export default defineConfig(({ mode }) => {
     const csp = isProduction
       ? [
           "default-src 'self'",
-          "script-src 'self' https://apis.google.com https://accounts.google.com",
+          "script-src 'self' https://*.clerk.accounts.dev https://*.clerk.com https://clerk.services https://challenges.cloudflare.com https://apis.google.com https://accounts.google.com",
           "style-src 'self' 'unsafe-inline'",
-          "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://accounts.google.com https://oauth2.googleapis.com https://www.googleapis.com",
-          "frame-src 'self' https://accounts.google.com https://oauth2.googleapis.com",
-          "img-src 'self' data: blob: https://*.supabase.co https://lh3.googleusercontent.com https://api.dicebear.com",
+          "connect-src 'self' https://*.clerk.accounts.dev https://*.clerk.com https://clerk.services https://challenges.cloudflare.com https://*.supabase.co wss://*.supabase.co https://accounts.google.com https://oauth2.googleapis.com https://www.googleapis.com",
+          "frame-src 'self' https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com https://accounts.google.com https://oauth2.googleapis.com",
+          "img-src 'self' data: blob: https://img.clerk.com https://*.clerk.accounts.dev https://*.clerk.com https://*.supabase.co https://lh3.googleusercontent.com https://api.dicebear.com",
+          "worker-src 'self' blob: https://*.clerk.accounts.dev https://*.clerk.com",
           "font-src 'self'",
           "object-src 'none'",
           "frame-ancestors 'none'",
@@ -21,11 +22,12 @@ export default defineConfig(({ mode }) => {
         ].join('; ')
       : [
           "default-src 'self'",
-          "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://accounts.google.com",
+          "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.clerk.accounts.dev https://*.clerk.com https://clerk.services https://challenges.cloudflare.com https://apis.google.com https://accounts.google.com",
           "style-src 'self' 'unsafe-inline'",
-          "connect-src 'self' ws://localhost:* http://localhost:* https://*.supabase.co wss://*.supabase.co https://accounts.google.com https://oauth2.googleapis.com https://www.googleapis.com",
-          "frame-src 'self' https://accounts.google.com https://oauth2.googleapis.com",
-          "img-src 'self' data: blob: https://*.supabase.co https://lh3.googleusercontent.com https://api.dicebear.com",
+          "connect-src 'self' ws://localhost:* http://localhost:* https://*.clerk.accounts.dev https://*.clerk.com https://clerk.services https://challenges.cloudflare.com https://*.supabase.co wss://*.supabase.co https://accounts.google.com https://oauth2.googleapis.com https://www.googleapis.com",
+          "frame-src 'self' https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com https://accounts.google.com https://oauth2.googleapis.com",
+          "img-src 'self' data: blob: https://img.clerk.com https://*.clerk.accounts.dev https://*.clerk.com https://*.supabase.co https://lh3.googleusercontent.com https://api.dicebear.com",
+          "worker-src 'self' blob: https://*.clerk.accounts.dev https://*.clerk.com",
           "font-src 'self'",
           "object-src 'none'",
           "frame-ancestors 'none'"

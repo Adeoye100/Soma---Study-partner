@@ -114,9 +114,23 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       } as unknown as Session)
     : null;
 
+  const [clerkLoadTimedOut, setClerkLoadTimedOut] = useState(false);
+
+  useEffect(() => {
+    if (clerkLoaded) {
+      setClerkLoadTimedOut(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      console.warn('[AuthContext] Clerk initialization timed out; releasing loading screen.');
+      setClerkLoadTimedOut(true);
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [clerkLoaded]);
+
   const effectiveUser = mappedClerkUser || supabaseUser;
   const effectiveSession = mappedClerkSession || supabaseSession;
-  const effectiveLoading = !clerkLoaded || (supabaseLoading && !clerkSignedIn);
+  const effectiveLoading = (!clerkLoaded && !clerkLoadTimedOut) || (supabaseLoading && !clerkSignedIn);
 
   return (
     <AuthContext.Provider value={{ session: effectiveSession, user: effectiveUser, loading: effectiveLoading }}>
