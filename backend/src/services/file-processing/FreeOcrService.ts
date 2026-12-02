@@ -81,11 +81,20 @@ export class FreeOcrService {
   }
 
   /**
-   * Step 1.1: Plain text / Markdown
+   * Step 1.1: Plain text / Markdown (handles UTF-8 BOM and UTF-16 LE/BE BOM)
    */
   async extractTextFromPlainText(buffer: Buffer): Promise<ExtractionResult> {
     const startTime = Date.now();
-    const text = buffer.toString('utf-8');
+    let text: string;
+    if (buffer.length >= 2 && buffer[0] === 0xFF && buffer[1] === 0xFE) {
+      text = buffer.subarray(2).toString('utf16le');
+    } else if (buffer.length >= 2 && buffer[0] === 0xFE && buffer[1] === 0xFF) {
+      const swapped = Buffer.from(buffer.subarray(2));
+      swapped.swap16();
+      text = swapped.toString('utf16le');
+    } else {
+      text = buffer.toString('utf-8').replace(/^\uFEFF/, '');
+    }
     const sanitized = this.sanitizer.sanitize(text);
 
     return {
@@ -99,21 +108,79 @@ export class FreeOcrService {
   }
 
   /**
-   * Step 1.2: DOCX extraction via Mammoth
+   * Step 1.2: DOCX extraction via Mammoth with JSZip XML fallback (for tables/textboxes)
    */
   async extractTextFromDocx(buffer: Buffer): Promise<ExtractionResult> {
     const startTime = Date.now();
-    const result = await mammoth.extractRawText({ buffer });
-    const text = result.value || '';
-    const sanitized = this.sanitizer.sanitize(text);
+    const warnings: string[] = [];
+    let rawText = '';
+    let method = 'mammoth-docx';
+
+    try {
+      const result = await mammoth.extractRawText({ buffer });
+      rawText = (result.value || '').trim();
+      warnings.push(...result.messages.map(m => m.message));
+    } catch (err: any) {
+      logger.warn('[FreeOcrService] Mammoth DOCX extraction failed, falling back to XML parser', {
+        error: err?.message
+      });
+    }
+
+    // Fallback to direct word/document.xml <w:t> extraction when mammoth returns empty or fails
+    if (!rawText) {
+      const zip = await JSZip.loadAsync(buffer);
+      const docXmlFile = zip.files['word/document.xml'];
+      if (!docXmlFile) {
+        throw new Error('Invalid DOCX archive: missing word/document.xml');
+      }
+      const xml = await docXmlFile.async('string');
+      const parser = new xml2js.Parser();
+      const parsed = await parser.parseStringPromise(xml);
+      const chunks: string[] = [];
+
+      const collectText = (node: any) => {
+        if (!node) return;
+        if (typeof node === 'string') {
+          chunks.push(node);
+          return;
+        }
+        if (Array.isArray(node)) {
+          node.forEach(collectText);
+          return;
+        }
+        if (typeof node === 'object') {
+          for (const key of Object.keys(node)) {
+            if (key === 'w:t' || key === 't') {
+              const val = node[key];
+              if (Array.isArray(val)) {
+                val.forEach((v: any) => {
+                  if (typeof v === 'string') chunks.push(v);
+                  else if (v && typeof v._ === 'string') chunks.push(v._);
+                });
+              } else if (typeof val === 'string') {
+                chunks.push(val);
+              }
+            } else {
+              collectText(node[key]);
+            }
+          }
+        }
+      };
+
+      collectText(parsed);
+      rawText = chunks.join(' ').replace(/\s+/g, ' ').trim();
+      method = 'docx-zip-xml';
+    }
+
+    const sanitized = this.sanitizer.sanitize(rawText);
 
     return {
       text: sanitized.text,
-      confidence: 0.99,
+      confidence: method === 'mammoth-docx' ? 0.99 : 0.95,
       pages: 1,
-      method: 'mammoth-docx',
+      method,
       processingTimeMs: Date.now() - startTime,
-      warnings: [...sanitized.warnings, ...result.messages.map(m => m.message)]
+      warnings: [...sanitized.warnings, ...warnings]
     };
   }
 

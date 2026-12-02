@@ -295,49 +295,77 @@ export class FileSecurityValidator {
   }
 
   private detectMimeTypeFromBuffer(buffer: Buffer): string {
-    if (buffer.length < 4) {
+    if (buffer.length === 0) {
       return 'application/octet-stream';
     }
 
-    const signatures: Array<{ magic: number[]; mime: string; mask?: number[] }> = [
-      { magic: [0x25, 0x50, 0x44, 0x46], mime: 'application/pdf' },
-      { magic: [0x50, 0x4B, 0x03, 0x04], mime: 'application/zip' },
-      { magic: [0x50, 0x4B, 0x05, 0x06], mime: 'application/zip' },
-      { magic: [0x50, 0x4B, 0x07, 0x08], mime: 'application/zip' },
-      { magic: [0x89, 0x50, 0x4E, 0x47], mime: 'image/png' },
-      { magic: [0xFF, 0xD8, 0xFF, 0xE0], mime: 'image/jpeg' },
-      { magic: [0xFF, 0xD8, 0xFF, 0xE1], mime: 'image/jpeg' },
-      { magic: [0xFF, 0xD8, 0xFF, 0xE8], mime: 'image/jpeg' },
-      { magic: [0xFF, 0xD8, 0xFF, 0xDB], mime: 'image/jpeg' },
-      { magic: [0xFF, 0xD8, 0xFF, 0xEE], mime: 'image/jpeg' },
-      { magic: [0xD0, 0xCF, 0x11, 0xE0], mime: 'application/vnd.ms-office' },
-    ];
+    // PDF spec permits %PDF- header anywhere within the first 1024 bytes (e.g. leading BOM or whitespace)
+    if (buffer.subarray(0, Math.min(buffer.length, 1024)).indexOf(Buffer.from('%PDF-')) !== -1) {
+      return 'application/pdf';
+    }
 
-    for (const sig of signatures) {
-      const mask = sig.mask || [];
-      let match = true;
-      for (let i = 0; i < sig.magic.length; i++) {
-        const expected = sig.magic[i];
-        const actual = buffer[i];
-        const maskVal = mask[i] || 0xFF;
-        if (actual === undefined || expected === undefined) {
-          throw new Error(
-            'FileSecurityValidator: magic byte lookup returned undefined — ' +
-            'file header validation cannot proceed'
-          );
+    // WebP: RIFF....WEBP
+    if (
+      buffer.length >= 12 &&
+      buffer[0] === 0x52 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x46 &&
+      buffer[8] === 0x57 && buffer[9] === 0x45 && buffer[10] === 0x42 && buffer[11] === 0x50
+    ) {
+      return 'image/webp';
+    }
+
+    if (buffer.length >= 4) {
+      const signatures: Array<{ magic: number[]; mime: string; mask?: number[] }> = [
+        { magic: [0x50, 0x4B, 0x03, 0x04], mime: 'application/zip' },
+        { magic: [0x50, 0x4B, 0x05, 0x06], mime: 'application/zip' },
+        { magic: [0x50, 0x4B, 0x07, 0x08], mime: 'application/zip' },
+        { magic: [0x89, 0x50, 0x4E, 0x47], mime: 'image/png' },
+        { magic: [0xFF, 0xD8, 0xFF, 0xE0], mime: 'image/jpeg' },
+        { magic: [0xFF, 0xD8, 0xFF, 0xE1], mime: 'image/jpeg' },
+        { magic: [0xFF, 0xD8, 0xFF, 0xE8], mime: 'image/jpeg' },
+        { magic: [0xFF, 0xD8, 0xFF, 0xDB], mime: 'image/jpeg' },
+        { magic: [0xFF, 0xD8, 0xFF, 0xEE], mime: 'image/jpeg' },
+        { magic: [0xD0, 0xCF, 0x11, 0xE0], mime: 'application/vnd.ms-office' },
+      ];
+
+      for (const sig of signatures) {
+        const mask = sig.mask || [];
+        let match = true;
+        for (let i = 0; i < sig.magic.length; i++) {
+          const expected = sig.magic[i];
+          const actual = buffer[i];
+          const maskVal = mask[i] || 0xFF;
+          if (actual === undefined || expected === undefined) {
+            throw new Error(
+              'FileSecurityValidator: magic byte lookup returned undefined — ' +
+              'file header validation cannot proceed'
+            );
+          }
+          if ((actual & maskVal) !== (expected & maskVal)) {
+            match = false;
+            break;
+          }
         }
-        if ((actual & maskVal) !== (expected & maskVal)) {
-          match = false;
-          break;
+        if (match) {
+          return sig.mime;
         }
-      }
-      if (match) {
-        return sig.mime;
       }
     }
 
+    // UTF-16 LE/BE BOM plain text files
+    if (
+      buffer.length >= 2 &&
+      ((buffer[0] === 0xFF && buffer[1] === 0xFE) || (buffer[0] === 0xFE && buffer[1] === 0xFF))
+    ) {
+      return 'text/plain';
+    }
+
+    // Reject Windows PE executable header (MZ) before plain-text fallback
+    if (buffer.length >= 2 && buffer[0] === 0x4D && buffer[1] === 0x5A) {
+      return 'application/octet-stream';
+    }
+
     // If no binary magic signature matched, check if it is plain text (no null bytes)
-    const isText = !buffer.slice(0, Math.min(buffer.length, 1024)).includes(0x00);
+    const isText = !buffer.subarray(0, Math.min(buffer.length, 1024)).includes(0x00);
     if (isText) {
       return 'text/plain';
     }

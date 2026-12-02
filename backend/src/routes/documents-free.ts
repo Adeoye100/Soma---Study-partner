@@ -24,17 +24,37 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_UPLOAD_SIZE_BYTES },
   fileFilter: (_req, file, cb) => {
-    const allowed = ['pdf', 'docx', 'pptx', 'txt', 'md', 'png', 'jpg', 'jpeg', 'webp'];
+    const allowed = ['pdf', 'docx', 'txt', 'md', 'png', 'jpg', 'jpeg', 'webp'];
     const ext = file.originalname.split('.').pop()?.toLowerCase();
     if (allowed.includes(ext ?? '')) {
       cb(null, true);
+    } else if (ext === 'pptx' || ext === 'ppt') {
+      cb(new Error('PowerPoint (.pptx/.ppt) uploads are temporarily paused. Please export to PDF or upload a .pdf, .docx, or .txt file.'));
     } else {
-      cb(new Error(`File type .${ext} is not supported. Allowed formats: PDF, DOCX, PPTX, TXT, MD, PNG, JPG, WEBP.`));
+      cb(new Error(`File type .${ext} is not supported. Supported formats: PDF, DOCX, TXT, MD, PNG, JPG, WEBP.`));
     }
   }
 });
 
 const validator = new FileSecurityValidator(createFileValidationConfig(MAX_UPLOAD_SIZE_BYTES, false));
+
+const handleSingleUpload = (req: Request, res: Response, next: (err?: any) => void) => {
+  upload.single('file')(req, res, (err: any) => {
+    if (!err) return next();
+    if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(400).json({
+        success: false,
+        error: 'File exceeds the 15MB upload limit.',
+        code: 'FILE_TOO_LARGE',
+      });
+    }
+    return res.status(400).json({
+      success: false,
+      error: err.message || 'Invalid file upload.',
+      code: 'UPLOAD_REJECTED',
+    });
+  });
+};
 
 /**
  * @route   POST /api/documents/extract-text
@@ -45,7 +65,7 @@ router.post(
   '/extract-text',
   authMiddleware,
   uploadLimiter,
-  upload.single('file'),
+  handleSingleUpload,
   asyncHandler(async (req: Request, res: Response): Promise<any> => {
     const processingStartTime = Date.now();
     

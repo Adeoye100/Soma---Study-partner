@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import express from 'express';
 import jwt from 'jsonwebtoken';
+import JSZip from 'jszip';
 import request from 'supertest';
 
 // Jest's CJS VM disables native dynamic import() needed by pdfjs-dist's pdf.worker.mjs.
@@ -153,5 +154,99 @@ describe('POST /api/documents/extract-text (Clerk JWT + PDF extraction)', () => 
       });
 
     expect(res.status).toBe(401);
+  });
+
+  it('accepts a valid DOCX upload and extracts text via mammoth/XML pipeline', async () => {
+    const clerkJwt = jwt.sign(
+      { sub: 'user_clerk_docx_01', email: 'learner@somma.app', sid: 'sess_docx_1' },
+      privateKey,
+      { algorithm: 'RS256', expiresIn: '5m', keyid: 'test_kid_1' }
+    );
+
+    const zip = new JSZip();
+    zip.file(
+      '[Content_Types].xml',
+      '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
+    );
+    zip.file(
+      '_rels/.rels',
+      '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
+    );
+    zip.file(
+      'word/document.xml',
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Operating Systems Lecture: Virtual memory separates logical addresses from physical RAM frames using page tables.</w:t></w:r></w:p></w:body></w:document>'
+    );
+    const docxBuffer = await zip.generateAsync({ type: 'nodebuffer' });
+
+    const res = await request(app)
+      .post('/api/documents/extract-text')
+      .set('Authorization', `Bearer ${clerkJwt}`)
+      .attach('file', docxBuffer, {
+        filename: 'OS_Lecture_Notes.docx',
+        contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.extractedText).toContain('Virtual memory separates logical addresses');
+  });
+
+  it('accepts a PDF with leading whitespace/BOM before %PDF- and UTF-8 BOM .txt files', async () => {
+    const clerkJwt = jwt.sign(
+      { sub: 'user_clerk_bom_01', email: 'learner@somma.app', sid: 'sess_bom_1' },
+      privateKey,
+      { algorithm: 'RS256', expiresIn: '5m', keyid: 'test_kid_1' }
+    );
+
+    const pdfWithLeadingSpace = Buffer.concat([
+      Buffer.from('  \n'),
+      buildMinimalPdfBuffer('Database normalization removes redundant dependencies across relational tables in BCNF.'),
+    ]);
+
+    const pdfRes = await request(app)
+      .post('/api/documents/extract-text')
+      .set('Authorization', `Bearer ${clerkJwt}`)
+      .attach('file', pdfWithLeadingSpace, {
+        filename: 'Normalization.pdf',
+        contentType: 'application/pdf',
+      });
+
+    expect(pdfRes.status).toBe(200);
+    expect(pdfRes.body.extractedText).toContain('Database normalization');
+
+    const txtWithBom = Buffer.concat([
+      Buffer.from([0xEF, 0xBB, 0xBF]),
+      Buffer.from('Thermodynamics first law: energy cannot be created or destroyed.'),
+    ]);
+
+    const txtRes = await request(app)
+      .post('/api/documents/extract-text')
+      .set('Authorization', `Bearer ${clerkJwt}`)
+      .attach('file', txtWithBom, {
+        filename: 'physics.txt',
+        contentType: 'text/plain',
+      });
+
+    expect(txtRes.status).toBe(200);
+    expect(txtRes.body.extractedText).toContain('Thermodynamics first law');
+  });
+
+  it('returns HTTP 400 with clear guidance when a paused .pptx file is uploaded', async () => {
+    const clerkJwt = jwt.sign(
+      { sub: 'user_clerk_pptx_01', email: 'learner@somma.app', sid: 'sess_pptx_1' },
+      privateKey,
+      { algorithm: 'RS256', expiresIn: '5m', keyid: 'test_kid_1' }
+    );
+
+    const res = await request(app)
+      .post('/api/documents/extract-text')
+      .set('Authorization', `Bearer ${clerkJwt}`)
+      .attach('file', Buffer.from('PK\x03\x04dummy'), {
+        filename: 'slides.pptx',
+        contentType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/temporarily paused/i);
   });
 });

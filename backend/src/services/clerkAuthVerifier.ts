@@ -33,6 +33,52 @@ interface JwksCacheEntry {
 const JWKS_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 const jwksCache = new Map<string, JwksCacheEntry>();
 
+const CLERK_EMAIL_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const clerkEmailCache = new Map<string, { email: string; fetchedAt: number }>();
+
+async function resolveClerkUserEmail(sub: string): Promise<string | null> {
+  const cached = clerkEmailCache.get(sub);
+  if (cached && Date.now() - cached.fetchedAt < CLERK_EMAIL_CACHE_TTL_MS) {
+    return cached.email;
+  }
+
+  const secretKey = process.env.CLERK_SECRET_KEY?.trim();
+  if (!secretKey || process.env.NODE_ENV === 'test') {
+    return null;
+  }
+
+  try {
+    const response = await fetch(`https://api.clerk.com/v1/users/${encodeURIComponent(sub)}`, {
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        Accept: 'application/json',
+      },
+    });
+    if (!response.ok) {
+      return null;
+    }
+
+    const user = (await response.json()) as {
+      primary_email_address_id?: string;
+      email_addresses?: Array<{ id?: string; email_address?: string }>;
+    };
+
+    const primary = user.email_addresses?.find((e) => e.id === user.primary_email_address_id);
+    const resolved = (primary?.email_address || user.email_addresses?.[0]?.email_address || '')
+      .trim()
+      .toLowerCase();
+
+    if (resolved) {
+      clerkEmailCache.set(sub, { email: resolved, fetchedAt: Date.now() });
+      return resolved;
+    }
+  } catch (err: any) {
+    logger.warn('[ClerkAuthVerifier] Failed to look up Clerk user email:', { sub, error: err?.message });
+  }
+
+  return null;
+}
+
 /**
  * Decode a Clerk publishable key (pk_test_... / pk_live_...) into its Frontend API host.
  */
@@ -175,7 +221,18 @@ export async function verifyClerkToken(token: string): Promise<ClerkVerifiedUser
       algorithms: ['RS256'],
       clockTolerance: 10,
     }) as JwtPayload;
-    return buildUserFromPayload(payload);
+    const verifiedUser = buildUserFromPayload(payload);
+
+    // Default Clerk session JWTs omit the email claim; resolve verified primary email
+    // via Clerk Backend API so admin/testing email exemptions work reliably.
+    if (verifiedUser.email.endsWith('@clerk.local')) {
+      const apiEmail = await resolveClerkUserEmail(verifiedUser.id);
+      if (apiEmail) {
+        verifiedUser.email = apiEmail;
+      }
+    }
+
+    return verifiedUser;
   } catch (err: any) {
     logger.warn('[ClerkAuthVerifier] Token verification failed:', { error: err?.message });
     throw new AuthenticationError(err?.message || 'Invalid or expired Clerk token');

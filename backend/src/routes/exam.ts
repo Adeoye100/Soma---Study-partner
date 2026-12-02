@@ -22,6 +22,7 @@ import { ExamOrchestrator } from '@/modules/exam-orchestrator';
 import { SupabaseStoreAdapter } from '@/adapters/store/supabase.adapter';
 import { InMemoryStoreAdapter } from '@/adapters/store/in-memory.adapter';
 import { isClerkTokenCandidate } from '@/services/clerkAuthVerifier';
+import { dailyExamLimitService } from '@/services/dailyExamLimitService';
 import { generateExam, evaluateAnswer } from '@/services/geminiService';
 import { createClient } from '@supabase/supabase-js';
 import { config } from '@/config';
@@ -69,6 +70,27 @@ function requireToken(req: Request, res: Response): string | null {
 
 const router = Router();
 
+// ── GET /api/exam/quota ───────────────────────────────────────────────────────
+
+router.get(
+  '/quota',
+  authMiddleware,
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const userId = req.user!.id;
+    const email = req.user?.email;
+    const quota = dailyExamLimitService.getQuotaStatus(userId, email);
+
+    res.setHeader('X-Daily-Exam-Limit', quota.isUnlimited ? 'unlimited' : String(quota.limit));
+    res.setHeader('X-Daily-Exam-Remaining', quota.isUnlimited ? 'unlimited' : String(quota.remaining));
+    res.setHeader('X-Daily-Exam-Unlimited', String(quota.isUnlimited));
+
+    return res.status(200).json({
+      success: true,
+      quota,
+    });
+  })
+);
+
 // ── POST /api/exam/generate ───────────────────────────────────────────────────
 
 router.post(
@@ -87,14 +109,35 @@ router.post(
     const token = requireToken(req, res);
     if (!token) return;
     const userId = req.user!.id;
+    const userEmail = req.user?.email;
     const { title, topics, subject, description, type, difficulty, numQuestions, timeLimit, materials } = req.body;
+
+    // Enforce 3-exams-per-day cap per student (exempt admin/testing emails are unlimited)
+    const quotaCheck = dailyExamLimitService.checkQuota(userId, userEmail);
+    res.setHeader('X-Daily-Exam-Limit', quotaCheck.status.isUnlimited ? 'unlimited' : String(quotaCheck.status.limit));
+    res.setHeader('X-Daily-Exam-Remaining', quotaCheck.status.isUnlimited ? 'unlimited' : String(quotaCheck.status.remaining));
+    res.setHeader('X-Daily-Exam-Unlimited', String(quotaCheck.status.isUnlimited));
+
+    if (!quotaCheck.allowed) {
+      logger.warn('[exam/generate] Daily exam limit reached', { userId, email: userEmail, used: quotaCheck.status.used });
+      return res.status(429).json({
+        error: 'Daily exam limit reached',
+        code: 'DAILY_EXAM_LIMIT_REACHED',
+        message: `You have reached your daily limit of ${quotaCheck.status.limit} exams. Your quota resets at midnight UTC.`,
+        quota: quotaCheck.status,
+      });
+    }
 
     try {
       const output = await makeOrchestrator(token).generate({
         userId, title, topics, subject, description, type, difficulty, numQuestions, timeLimit, materials,
       });
+      const updatedQuota = dailyExamLimitService.recordExamGenerated(userId, userEmail);
+      res.setHeader('X-Daily-Exam-Remaining', updatedQuota.isUnlimited ? 'unlimited' : String(updatedQuota.remaining));
+
       return res.status(201).json({
         message: 'Exam generated successfully',
+        quota: updatedQuota,
         exam: {
           id: output.exam.id, title: output.exam.title, description: output.exam.description,
           type: output.exam.type, difficulty: output.exam.difficulty,

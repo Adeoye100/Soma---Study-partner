@@ -35,8 +35,18 @@ describe('Page1Studio file upload (Clerk-authenticated user)', () => {
       error: null,
     });
 
-    fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/exam/quota')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            quota: { limit: 3, used: 0, remaining: 3, isUnlimited: false, date: '2026-12-02', resetsAt: '2026-12-03T00:00:00.000Z' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(
         JSON.stringify({
           success: true,
           data: {
@@ -45,8 +55,8 @@ describe('Page1Studio file upload (Clerk-authenticated user)', () => {
           },
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
-      )
-    );
+      );
+    });
   });
 
   afterEach(() => {
@@ -54,7 +64,7 @@ describe('Page1Studio file upload (Clerk-authenticated user)', () => {
     localStorage.clear();
   });
 
-  it('sends POST /api/documents/extract-text and attaches MySQLNotesForProfessionals.pdf without error', async () => {
+  it('sends POST /api/documents/extract-text and attaches .pdf and .docx files without error', async () => {
     render(
       <Page1Studio
         user={clerkMappedUser}
@@ -64,26 +74,57 @@ describe('Page1Studio file upload (Clerk-authenticated user)', () => {
 
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
     expect(fileInput).toBeTruthy();
+    expect(fileInput.accept).toContain('.pdf');
+    expect(fileInput.accept).toContain('.docx');
+    expect(fileInput.accept).toContain('.txt');
+    expect(fileInput.accept).not.toContain('.pptx');
 
     const pdfFile = new File(
       ['%PDF-1.4 mock mysql notes content'],
       'MySQLNotesForProfessionals.pdf',
       { type: 'application/pdf' }
     );
+    const docxFile = new File(
+      ['PK\x03\x04mock docx content'],
+      'LectureNotes.docx',
+      { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }
+    );
 
-    fireEvent.change(fileInput, { target: { files: [pdfFile] } });
+    fireEvent.change(fileInput, { target: { files: [pdfFile, docxFile] } });
 
     await waitFor(() => {
-      // Must actually reach the backend upload endpoint
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const extractCalls = fetchSpy.mock.calls.filter(([u]) => String(u).includes('/api/documents/extract-text'));
+      expect(extractCalls).toHaveLength(2);
     });
 
-    const [url, init] = fetchSpy.mock.calls[0];
-    expect(String(url)).toContain('/api/documents/extract-text');
-    expect((init?.headers as Record<string, string>)?.Authorization).toMatch(/^Bearer .+/);
+    const extractCalls = fetchSpy.mock.calls.filter(([u]) => String(u).includes('/api/documents/extract-text'));
+    expect((extractCalls[0][1]?.headers as Record<string, string>)?.Authorization).toMatch(/^Bearer .+/);
 
-    // Must not show the generic failure message and must attach the file chip
-    expect(screen.queryByText(/Failed to extract text from MySQLNotesForProfessionals\.pdf/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Failed to extract text from/i)).not.toBeInTheDocument();
     expect(screen.getByText('MySQLNotesForProfessionals.pdf')).toBeInTheDocument();
+    expect(screen.getByText('LectureNotes.docx')).toBeInTheDocument();
+  });
+
+  it('shows a paused notice when a .pptx file is dropped without calling backend extraction', async () => {
+    render(
+      <Page1Studio
+        user={clerkMappedUser}
+        onExamStart={vi.fn()}
+      />
+    );
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const pptxFile = new File(['PK\x03\x04slides'], 'Deck.pptx', {
+      type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    });
+
+    fireEvent.change(fileInput, { target: { files: [pptxFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByText(/PowerPoint uploads are temporarily paused/i)).toBeInTheDocument();
+    });
+
+    const extractCalls = fetchSpy.mock.calls.filter(([u]) => String(u).includes('/api/documents/extract-text'));
+    expect(extractCalls).toHaveLength(0);
   });
 });

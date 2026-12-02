@@ -4,6 +4,31 @@ import { ExamType, TimeIntensity, Difficulty } from '../types';
 
 const MAX_CONTENT_CHARS = 50_000;
 
+export interface DailyExamQuota {
+  limit: number | null;
+  used: number;
+  remaining: number | null;
+  isUnlimited: boolean;
+  date: string;
+  resetsAt: string;
+}
+
+export const getDailyExamQuota = async (): Promise<DailyExamQuota | null> => {
+  try {
+    const token = await getAuthToken();
+    if (!token) return null;
+    const response = await fetch('/api/exam/quota', {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    return data?.quota ?? null;
+  } catch {
+    return null;
+  }
+};
+
 
 /**
  * Generate exam questions by calling the backend API

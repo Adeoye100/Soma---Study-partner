@@ -406,7 +406,7 @@ export function createThrottlingMiddleware(options: ThrottlingOptions) {
  * Specialized throttling configurations
  */
 
-const isDev = process.env.NODE_ENV === 'development';
+const isDev = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
 
 // [NOTE] Throttle is environment-aware.
 // Development: 100 requests/60s — for testing only.

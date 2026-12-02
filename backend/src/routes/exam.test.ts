@@ -27,6 +27,7 @@ jest.mock('@/services/geminiService', () => ({
 }));
 
 import examRouter from './exam';
+import { dailyExamLimitService } from '@/services/dailyExamLimitService';
 
 const app = express();
 app.use(express.json());
@@ -43,6 +44,10 @@ describe('Exam Routes (Clerk RS256 Authentication)', () => {
 
   beforeAll(() => {
     process.env.CLERK_JWT_KEY = publicKey;
+  });
+
+  beforeEach(() => {
+    dailyExamLimitService.resetForTesting();
   });
 
   afterAll(() => {
@@ -122,5 +127,117 @@ describe('Exam Routes (Clerk RS256 Authentication)', () => {
       .set('Authorization', `Bearer ${otherToken}`);
 
     expect(getOtherRes.status).toBe(404);
+  });
+
+  it('enforces a strict 3-exams-per-day limit for regular students', async () => {
+    const studentToken = signClerkToken('user_student_capped', 'regular.student@university.edu');
+
+    const initialQuota = await request(app)
+      .get('/api/exam/quota')
+      .set('Authorization', `Bearer ${studentToken}`);
+
+    expect(initialQuota.status).toBe(200);
+    expect(initialQuota.body.quota).toMatchObject({
+      limit: 3,
+      used: 0,
+      remaining: 3,
+      isUnlimited: false,
+    });
+
+    for (let i = 1; i <= 3; i++) {
+      const res = await request(app)
+        .post('/api/exam/generate')
+        .set('Authorization', `Bearer ${studentToken}`)
+        .send({
+          title: `Daily Exam Attempt ${i}`,
+          topics: `Topic ${i} Databases`,
+          subject: 'Databases',
+          type: 'OBJECTIVE',
+          difficulty: 'medium',
+          numQuestions: 1,
+          timeLimit: 10,
+          materials: [
+            {
+              content: `Unique study material block number ${i} about relational indexing and transactions.`,
+              mimeType: 'application/pdf',
+              filename: `notes_${i}.pdf`,
+            },
+          ],
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.quota.used).toBe(i);
+      expect(res.body.quota.remaining).toBe(3 - i);
+    }
+
+    // 4th exam on the same day must be blocked with HTTP 429
+    const fourthRes = await request(app)
+      .post('/api/exam/generate')
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({
+        title: 'Daily Exam Attempt 4',
+        topics: 'Topic 4 Databases',
+        subject: 'Databases',
+        type: 'OBJECTIVE',
+        difficulty: 'medium',
+        numQuestions: 1,
+        timeLimit: 10,
+        materials: [
+          {
+            content: 'Unique study material block number 4 about query plans.',
+            mimeType: 'application/pdf',
+            filename: 'notes_4.pdf',
+          },
+        ],
+      });
+
+    expect(fourthRes.status).toBe(429);
+    expect(fourthRes.body.code).toBe('DAILY_EXAM_LIMIT_REACHED');
+    expect(fourthRes.body.quota.remaining).toBe(0);
+  });
+
+  it('grants unlimited daily exams to adeoyeopeyemi951@gmail.com and adeptswe@gmail.com', async () => {
+    const exemptAccounts = [
+      { sub: 'user_admin_primary', email: 'adeoyeopeyemi951@gmail.com' },
+      { sub: 'user_testing_exempt', email: 'adeptswe@gmail.com' },
+    ];
+
+    for (const acct of exemptAccounts) {
+      const token = signClerkToken(acct.sub, acct.email);
+
+      const quotaRes = await request(app)
+        .get('/api/exam/quota')
+        .set('Authorization', `Bearer ${token}`);
+
+      expect(quotaRes.status).toBe(200);
+      expect(quotaRes.body.quota.isUnlimited).toBe(true);
+      expect(quotaRes.body.quota.limit).toBeNull();
+
+      // Must be allowed to exceed 3 exams in a single day (test 4 consecutive exams)
+      for (let i = 1; i <= 4; i++) {
+        const res = await request(app)
+          .post('/api/exam/generate')
+          .set('Authorization', `Bearer ${token}`)
+          .send({
+            title: `${acct.sub} Exam ${i}`,
+            topics: `Exempt Topic ${i}`,
+            subject: 'Computer Science',
+            type: 'OBJECTIVE',
+            difficulty: 'medium',
+            numQuestions: 1,
+            timeLimit: 10,
+            materials: [
+              {
+                content: `Exempt material ${acct.sub} iteration ${i} covering distributed consensus.`,
+                mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                filename: `study_${i}.docx`,
+              },
+            ],
+          });
+
+        expect(res.status).toBe(201);
+        expect(res.body.quota.isUnlimited).toBe(true);
+      }
+    }
   });
 });

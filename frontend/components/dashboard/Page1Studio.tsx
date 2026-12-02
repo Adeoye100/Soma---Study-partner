@@ -13,7 +13,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { ExamConfig, ExamType, Difficulty, TimeIntensity, Material, Question } from '../../types';
-import { generateExam } from '../../services/geminiService';
+import { generateExam, getDailyExamQuota, DailyExamQuota } from '../../services/geminiService';
 import { extractTextFromFile } from '../../utils/extractText';
 import { UploadedFileRecord } from './types';
 import Loader from '../Loader';
@@ -131,6 +131,17 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [dailyQuota, setDailyQuota] = useState<DailyExamQuota | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getDailyExamQuota().then((quota) => {
+      if (active && quota) setDailyQuota(quota);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -159,6 +170,12 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
     const errors: string[] = [];
 
     for (const file of files) {
+      const ext = file.name.split('.').pop()?.toLowerCase() || '';
+      if (ext === 'pptx' || ext === 'ppt') {
+        errors.push(`${file.name}: PowerPoint uploads are temporarily paused. Please export to PDF or upload a .pdf, .docx, or .txt file.`);
+        continue;
+      }
+
       if (file.size > 15 * 1024 * 1024) {
         errors.push(`${file.name} exceeds the 15MB limit.`);
         continue;
@@ -167,11 +184,9 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
       try {
         const authToken = await getToken().catch(() => null);
         const textContent = await extractTextFromFile(file, authToken);
-        const ext = file.name.split('.').pop()?.toLowerCase() || '';
         const extMimeMap: Record<string, string> = {
           pdf: 'application/pdf',
           docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
           txt: 'text/plain',
           md: 'text/markdown',
           png: 'image/png',
@@ -394,7 +409,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                 ref={fileInputRef}
                 type="file"
                 multiple
-                accept=".pdf,.docx,.pptx,.png,.jpg,.jpeg,.webp,.txt,.md"
+                accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp"
                 onChange={(e) => {
                   if (e.target.files && e.target.files.length > 0) {
                     void handleProcessFiles(Array.from(e.target.files));
@@ -407,7 +422,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 bg-surface-2 dark:bg-[#18181b] bg-[#f4f4f5] hover:bg-surface-3 dark:hover:bg-[#27272a] hover:bg-[#e4e4e7] text-text-2 dark:text-zinc-300 text-zinc-700 hover:text-text-1 dark:hover:text-white hover:text-black border border-border dark:border-[#27272a] border-[#d4d4d8] transition-colors font-medium"
-                title="Attach study files (PDF, PNG, JPG, Text)"
+                title="Attach study files (PDF, DOCX, TXT, MD, Images)"
               >
                 <Upload className="size-3.5" />
                 <span>Attach Files</span>
@@ -430,6 +445,23 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
 
             {/* Right Controls: Model / Session indicator and Launch CTA */}
             <div className="flex items-center gap-3">
+              {dailyQuota && (
+                <div
+                  className="hidden md:flex items-center gap-1.5 px-2 py-1 text-[11px] font-mono border border-border dark:border-[#27272a] border-[#d4d4d8] text-text-2 dark:text-zinc-300 text-zinc-700"
+                  title={
+                    dailyQuota.isUnlimited
+                      ? 'Unlimited daily exams enabled for this account'
+                      : `${dailyQuota.remaining} of ${dailyQuota.limit} daily exams remaining (resets at midnight UTC)`
+                  }
+                >
+                  <span>
+                    {dailyQuota.isUnlimited
+                      ? 'Unlimited'
+                      : `${dailyQuota.remaining}/${dailyQuota.limit} left today`}
+                  </span>
+                </div>
+              )}
+
               <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-mono text-text-3 dark:text-zinc-400 text-zinc-500">
                 <Clock className="size-3" />
                 <span>{config.numQuestions} Qs · {formattedDuration}</span>
@@ -437,7 +469,8 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
 
               <button
                 type="submit"
-                className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-white bg-black text-black dark:text-black text-white text-xs sm:text-sm font-semibold hover:bg-zinc-200 dark:hover:bg-zinc-200 hover:bg-zinc-800 active:scale-[0.98] transition-all shadow-sm"
+                disabled={Boolean(dailyQuota && !dailyQuota.isUnlimited && dailyQuota.remaining === 0)}
+                className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-white bg-black text-black dark:text-black text-white text-xs sm:text-sm font-semibold hover:bg-zinc-200 dark:hover:bg-zinc-200 hover:bg-zinc-800 active:scale-[0.98] transition-all shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <span>Launch Exam</span>
                 <ArrowUp className="size-3.5" />
