@@ -127,4 +127,82 @@ describe('Page1Studio file upload (Clerk-authenticated user)', () => {
     const extractCalls = fetchSpy.mock.calls.filter(([u]) => String(u).includes('/api/documents/extract-text'));
     expect(extractCalls).toHaveLength(0);
   });
+
+  it('shows OCR progress and metadata for an image upload', async () => {
+    let resolveExtraction: ((response: Response) => void) | undefined;
+    fetchSpy.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/exam/quota')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            quota: { limit: 3, used: 0, remaining: 3, isUnlimited: false, date: '2026-12-02', resetsAt: '2026-12-03T00:00:00.000Z' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      return new Promise<Response>((resolve) => {
+        resolveExtraction = resolve;
+      });
+    });
+
+    render(
+      <Page1Studio
+        user={clerkMappedUser}
+        onExamStart={vi.fn()}
+      />
+    );
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const imageFile = new File(['png image bytes'], 'lecture.png', { type: 'image/png' });
+    fireEvent.change(fileInput, { target: { files: [imageFile] } });
+
+    expect(await screen.findByRole('status')).toHaveTextContent(/Extracting lecture\.png/i);
+
+    resolveExtraction?.(new Response(
+      JSON.stringify({
+        success: true,
+        data: {
+          text: 'Cell division produces two genetically identical daughter cells.',
+          method: 'gemini-vision-ocr',
+          confidence: 0.93,
+          pages: 1,
+          warnings: [],
+          processingTimeMs: 420,
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    ));
+
+    expect(await screen.findByText('[OCR]')).toBeInTheDocument();
+    expect(screen.getByText('93%')).toBeInTheDocument();
+  });
+
+  it('shows the backend low-yield error without attaching an unreadable image', async () => {
+    fetchSpy.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/exam/quota')) {
+        return new Response(JSON.stringify({ success: true, quota: { limit: 3, used: 0, remaining: 3, isUnlimited: false } }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({ success: false, error: 'Could not detect readable text in this image or scanned PDF.' }),
+        { status: 422, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    render(
+      <Page1Studio
+        user={clerkMappedUser}
+        onExamStart={vi.fn()}
+      />
+    );
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const imageFile = new File(['blank image bytes'], 'blank.jpg', { type: 'image/jpeg' });
+    fireEvent.change(fileInput, { target: { files: [imageFile] } });
+
+    expect(await screen.findByText(/Could not detect readable text/i)).toBeInTheDocument();
+    expect(screen.queryByText('blank.jpg')).not.toBeInTheDocument();
+  });
 });

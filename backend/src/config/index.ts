@@ -33,6 +33,11 @@ interface Config {
   openRouterModel: string;
   openRouterFallbackModels: string[];
   openRouterMaxTokens: number;
+
+  /** Credentials used exclusively by the OCR vision pipeline. */
+  geminiOcrKeys: string[];
+  geminiOcrModels: string[];
+  maxOcrPdfPages: number;
   
   rateLimitWindowMs: number;
   rateLimitMaxRequests: number;
@@ -137,6 +142,15 @@ export const config: Config = {
         ];
   })(),
   openRouterMaxTokens: getOptionalEnvVarAsNumber('OPENROUTER_MAX_TOKENS', 4096),
+
+  // OCR uses its own rotating Gemini credentials and never falls back to exam-generation keys.
+  geminiOcrKeys: getEnvVarAsArray('GEMINI_OCR_KEYS'),
+  geminiOcrModels: [
+    'gemini-2.5-flash-lite',
+    'gemini-2.5-flash',
+    'gemini-2.0-flash-lite',
+  ],
+  maxOcrPdfPages: getOptionalEnvVarAsNumber('MAX_OCR_PDF_PAGES', 10),
   
   rateLimitWindowMs: getOptionalEnvVarAsNumber('RATE_LIMIT_WINDOW_MS', 900000),
   rateLimitMaxRequests: getOptionalEnvVarAsNumber('RATE_LIMIT_MAX_REQUESTS', 100),

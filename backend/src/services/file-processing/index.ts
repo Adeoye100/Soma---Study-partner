@@ -6,6 +6,7 @@ export { FileTypeRouter, ParserError } from './FileTypeRouter';
 export { ParsedContent, PdfParser } from './parsers/PdfParser';
 export { FileSecurityValidator, ValidationResult, FileValidationConfig } from './FileSecurityValidator';
 export { SecureFileProcessor } from './SecureFileProcessor';
+export { ImagePreprocessor, imagePreprocessor } from './ImagePreprocessor';
 
 // Type exports
 export type { 

@@ -4,14 +4,16 @@ import path from 'path';
 import JSZip from 'jszip';
 import xml2js from 'xml2js';
 import { createWorker, Worker } from 'tesseract.js';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { v4 as uuidv4 } from 'uuid';
 import { logger } from '@/shared/utils/logger';
 import { TextSanitizer } from './TextSanitizer';
 import { ImageParser } from './parsers/ImageParser';
+import { imagePreprocessor } from './ImagePreprocessor';
+import { config } from '@/config';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 const pdfParse = require('pdf-parse');
 
 export interface ExtractionResult {
@@ -21,6 +23,22 @@ export interface ExtractionResult {
   method: string;
   processingTimeMs: number;
   warnings?: string[];
+}
+
+export class OcrOperationalError extends Error {
+  constructor(
+    message: string,
+    public readonly statusCode = 422,
+    public readonly code = 'OCR_OPERATIONAL_ERROR',
+  ) {
+    super(message);
+    this.name = 'OcrOperationalError';
+  }
+}
+
+interface ImageOcrResult {
+  text: string;
+  confidence: number;
 }
 
 export class FreeOcrService {
@@ -69,12 +87,21 @@ export class FreeOcrService {
     if (this.tesseractWorker) return this.tesseractWorker;
 
     if (!this.workerInitPromise) {
-      this.workerInitPromise = (async () => {
+      const initialization = (async () => {
         logger.info('[FreeOcrService] Initializing reusable Tesseract worker');
         const worker = await createWorker('eng');
         this.tesseractWorker = worker;
         return worker;
       })();
+      this.workerInitPromise = initialization;
+
+      try {
+        return await initialization;
+      } catch (error) {
+        this.workerInitPromise = null;
+        this.tesseractWorker = null;
+        throw error;
+      }
     }
 
     return this.workerInitPromise;
@@ -266,10 +293,10 @@ export class FreeOcrService {
    */
   async extractTextFromPdf(buffer: Buffer): Promise<ExtractionResult> {
     const startTime = Date.now();
-    try {
-      let rawText = '';
-      let pageCount = 1;
+    let rawText = '';
+    let pageCount = 1;
 
+    try {
       if (typeof pdfParse?.PDFParse === 'function') {
         // pdf-parse v2 API
         const parser = new pdfParse.PDFParse({ data: buffer });
@@ -290,26 +317,26 @@ export class FreeOcrService {
       } else {
         throw new Error('pdf-parse module did not export PDFParse class or callable function');
       }
-
-      // Scan detection: if extracted text has fewer than 50 non-whitespace characters, treat as scanned PDF
-      if (rawText.replace(/\s+/g, '').length < 50) {
-        logger.info('[FreeOcrService] PDF text content < 50 characters, triggering scanned PDF OCR pipeline');
-        return this.extractScannedPdfWithOcr(buffer, pageCount);
-      }
-
-      const sanitized = this.sanitizer.sanitize(rawText);
-      return {
-        text: sanitized.text,
-        confidence: 0.95,
-        pages: pageCount,
-        method: 'pdf-parse-digital',
-        processingTimeMs: Date.now() - startTime,
-        warnings: sanitized.warnings
-      };
     } catch (err: any) {
       logger.warn('[FreeOcrService] Digital PDF parsing failed, trying OCR fallback', { error: err.message });
       return this.extractScannedPdfWithOcr(buffer, 1);
     }
+
+    // Scan detection: if extracted text has fewer than 50 non-whitespace characters, use page OCR.
+    if (rawText.replace(/\s+/g, '').length < 50) {
+      logger.info('[FreeOcrService] PDF text content < 50 characters, triggering scanned PDF OCR pipeline');
+      return this.extractScannedPdfWithOcr(buffer, pageCount);
+    }
+
+    const sanitized = this.sanitizer.sanitize(rawText);
+    return {
+      text: sanitized.text,
+      confidence: 0.95,
+      pages: pageCount,
+      method: 'pdf-parse-digital',
+      processingTimeMs: Date.now() - startTime,
+      warnings: sanitized.warnings
+    };
   }
 
   /**
@@ -323,62 +350,133 @@ export class FreeOcrService {
     const tempDir = '/tmp';
     const tempPdfPath = path.join(tempDir, `scan_${tempId}.pdf`);
     const outputPrefix = path.join(tempDir, `page_${tempId}`);
+    const maxPages = Math.max(1, config.maxOcrPdfPages);
+    let convertedImages: string[] = [];
+    const warnings: string[] = [];
 
     try {
       await fs.writeFile(tempPdfPath, buffer);
 
-      // Check if pdftoppm is available to convert PDF pages to PNG
-      let convertedImages: string[] = [];
       try {
-        await execAsync(`pdftoppm -png -r 150 -f 1 -l 20 "${tempPdfPath}" "${outputPrefix}"`);
+        await execFileAsync('pdftoppm', [
+          '-png',
+          '-r',
+          '150',
+          '-f',
+          '1',
+          '-l',
+          String(maxPages),
+          tempPdfPath,
+          outputPrefix,
+        ], { timeout: 30_000 });
         const files = await fs.readdir(tempDir);
         convertedImages = files
           .filter(f => f.startsWith(`page_${tempId}`) && f.endsWith('.png'))
           .sort()
           .map(f => path.join(tempDir, f));
-      } catch (ppmErr) {
-        logger.warn('[FreeOcrService] pdftoppm not available or failed; using single page fallback', { error: ppmErr });
+      } catch (ppmErr: any) {
+        logger.error('[FreeOcrService] pdftoppm failed for scanned PDF', { error: ppmErr?.message });
+        throw new OcrOperationalError(
+          'Scanned PDF OCR is unavailable because pdftoppm could not render the document. Please upload the pages as images or install Poppler.',
+          503,
+          'PDF_RENDER_UNAVAILABLE',
+        );
+      }
+
+      if (!convertedImages.length) {
+        throw new OcrOperationalError(
+          'Scanned PDF OCR could not render any pages. Please upload a clearer scan or upload the pages as images.',
+          422,
+          'PDF_RENDER_EMPTY',
+        );
+      }
+
+      if (estimatedPages > maxPages) {
+        warnings.push(`Only the first ${maxPages} PDF pages were processed to keep OCR time bounded.`);
       }
 
       const ocrPageTexts: string[] = [];
+      const confidences: number[] = [];
+      const methods = new Set<string>();
 
-      if (convertedImages.length > 0) {
-        for (const imgPath of convertedImages) {
-          const imgBuffer = await fs.readFile(imgPath);
-          const pageResult = await this.performImageOcr(imgBuffer);
-          if (pageResult.trim()) {
-            ocrPageTexts.push(pageResult.trim());
+      for (const imgPath of convertedImages) {
+        const imgBuffer = await fs.readFile(imgPath);
+        let pageText = '';
+
+        try {
+          const visionResult = await this.imageParser.parseBuffer(imgBuffer, path.basename(imgPath));
+          pageText = visionResult.text.trim();
+          if (pageText.replace(/\s+/g, '').length >= 10) {
+            methods.add('vision');
+            confidences.push(visionResult.metadata.confidence ?? 0.93);
+          } else {
+            warnings.push(`Vision OCR returned little text for ${path.basename(imgPath)}; Tesseract was used.`);
           }
-          await fs.unlink(imgPath).catch(() => {});
+        } catch (visionError: any) {
+          warnings.push(`Vision OCR failed for ${path.basename(imgPath)}; Tesseract fallback was used.`);
+          logger.warn('[FreeOcrService] Vision OCR failed for scanned PDF page', {
+            page: path.basename(imgPath),
+            error: visionError?.message,
+          });
+        }
+
+        if (pageText.replace(/\s+/g, '').length < 10) {
+          const tesseractResult = await this.performImageOcr(imgBuffer);
+          pageText = tesseractResult.text.trim();
+          methods.add('tesseract');
+          confidences.push(tesseractResult.confidence);
+        }
+
+        if (pageText.replace(/\s+/g, '').length >= 10) {
+          ocrPageTexts.push(pageText);
+        } else {
+          warnings.push(`No readable text was detected on ${path.basename(imgPath)}.`);
         }
       }
 
       const combinedText = ocrPageTexts.join('\n\n--- Page ---\n\n');
       const sanitized = this.sanitizer.sanitize(combinedText);
+      if (sanitized.text.replace(/\s+/g, '').length < 10) {
+        throw new OcrOperationalError(
+          'Could not detect readable text in this scanned PDF. Please upload a clearer scan or higher-resolution pages.',
+          422,
+          'LOW_TEXT_YIELD',
+        );
+      }
 
       return {
-        text: sanitized.text || 'Scanned document processed. (Low text yield)',
-        confidence: 0.85,
-        pages: Math.max(1, convertedImages.length || estimatedPages),
-        method: 'tesseract-scanned-pdf',
+        text: sanitized.text,
+        confidence: confidences.length ? confidences.reduce((sum, value) => sum + value, 0) / confidences.length : 0,
+        pages: convertedImages.length,
+        method: methods.size > 1 ? 'vision-tesseract-scanned-pdf' : `${Array.from(methods)[0] || 'tesseract'}-scanned-pdf`,
         processingTimeMs: Date.now() - startTime,
-        warnings: sanitized.warnings
+        warnings: [...sanitized.warnings, ...warnings]
       };
     } finally {
+      const temporaryImages = new Set(convertedImages);
+      try {
+        const files = await fs.readdir(tempDir);
+        files
+          .filter(f => f.startsWith(`page_${tempId}`) && f.endsWith('.png'))
+          .forEach(f => temporaryImages.add(path.join(tempDir, f)));
+      } catch {
+        // Best-effort cleanup; the PDF and known page files are still removed below.
+      }
+      await Promise.all(Array.from(temporaryImages).map((imgPath) => fs.unlink(imgPath).catch(() => {})));
       await fs.unlink(tempPdfPath).catch(() => {});
       this.releaseOcrSlot();
     }
   }
 
   /**
-   * Step 2.2: Image OCR — prefers multimodal vision (OpenRouter/Gemini Flash),
+   * Step 2.2: Image OCR — prefers Gemini multimodal vision,
    * falls back to Tesseract if the vision endpoint is unavailable or fails.
    */
   async extractTextFromImage(buffer: Buffer, originalName?: string): Promise<ExtractionResult> {
     const startTime = Date.now();
     const fileName = originalName || `image_${uuidv4()}.png`;
 
-    // Primary: multimodal vision via OpenRouter (zero-cost, high-accuracy)
+    // Primary: Gemini vision using the dedicated rotating OCR keys.
     try {
       logger.info('[FreeOcrService] Attempting multimodal vision OCR', { fileName });
       const parsed = await this.imageParser.parseBuffer(buffer, fileName);
@@ -387,9 +485,9 @@ export class FreeOcrService {
       if (text.replace(/\s+/g, '').length >= 10) {
         return {
           text,
-          confidence: 0.95,
+          confidence: parsed.metadata.confidence ?? 0.93,
           pages: 1,
-          method: 'multimodal-vision',
+          method: 'gemini-vision-ocr',
           processingTimeMs: Date.now() - startTime,
           warnings: parsed.sanitized.warnings
         };
@@ -406,16 +504,28 @@ export class FreeOcrService {
     // Fallback: Tesseract OCR
     await this.acquireOcrSlot();
     try {
-      const rawText = await this.performImageOcr(buffer);
-      const sanitized = this.sanitizer.sanitize(rawText);
+      const ocrResult = await this.performImageOcr(buffer);
+      const sanitized = this.sanitizer.sanitize(ocrResult.text);
+      if (sanitized.text.replace(/\s+/g, '').length < 10) {
+        throw new OcrOperationalError(
+          'Could not detect readable text in this image or scanned PDF. Please upload a clearer scan or higher-resolution photo.',
+          422,
+          'LOW_TEXT_YIELD',
+        );
+      }
+
+      const warnings = [...sanitized.warnings];
+      if (ocrResult.confidence < 0.7) {
+        warnings.push('OCR confidence is low. Review the extracted text before launching an exam.');
+      }
 
       return {
         text: sanitized.text,
-        confidence: 0.88,
+        confidence: ocrResult.confidence,
         pages: 1,
         method: 'tesseract-ocr-fallback',
         processingTimeMs: Date.now() - startTime,
-        warnings: sanitized.warnings
+        warnings
       };
     } finally {
       this.releaseOcrSlot();
@@ -423,23 +533,35 @@ export class FreeOcrService {
   }
 
   /**
-   * Execute Image OCR via native CLI if available or shared Worker
+   * Execute OCR with the shared Tesseract.js worker and preserve its confidence.
    */
-  private async performImageOcr(buffer: Buffer): Promise<string> {
-    // Attempt native CLI tesseract first (faster and less memory in Linux container)
-    const tempFile = path.join('/tmp', `ocr_${uuidv4()}.png`);
+  private async performImageOcr(buffer: Buffer): Promise<ImageOcrResult> {
+    const prepared = await imagePreprocessor.prepareForTesseract(buffer);
+    const worker = await this.getWorker();
+    const ret = await worker.recognize(prepared);
+    const rawConfidence = Number(ret.data.confidence ?? 0);
+
+    return {
+      text: ret.data.text || '',
+      confidence: Math.min(1, Math.max(0, rawConfidence / 100)),
+    };
+  }
+
+  async getCapabilities(): Promise<Record<string, boolean>> {
+    let pdftoppmAvailable = false;
     try {
-      await fs.writeFile(tempFile, buffer);
-      const { stdout } = await execAsync(`tesseract "${tempFile}" stdout -l eng --oem 1 --psm 3`);
-      return stdout;
+      await execFileAsync('pdftoppm', ['-v'], { timeout: 5_000 });
+      pdftoppmAvailable = true;
     } catch {
-      // Fallback to JS worker
-      const worker = await this.getWorker();
-      const ret = await worker.recognize(buffer);
-      return ret.data.text || '';
-    } finally {
-      await fs.unlink(tempFile).catch(() => {});
+      pdftoppmAvailable = false;
     }
+
+    return {
+      'vision-ocr': config.geminiOcrKeys.length > 0,
+      'tesseract-ocr': true,
+      'pdftoppm-available': pdftoppmAvailable,
+      'sharp-preprocessor': true,
+    };
   }
 
   /**

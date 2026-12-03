@@ -11,6 +11,11 @@ export interface UploadedFileRecord {
   contentSnippet: string;
   fullContent?: string;
   mimeType?: string;
+  method?: string;
+  confidence?: number;
+  pages?: number;
+  warnings?: string[];
+  processingTimeMs?: number;
 }
 
 export interface Quote {

@@ -10,11 +10,12 @@ import {
   ChevronUp,
   Clock,
   ArrowUp,
-  AlertCircle
+  AlertCircle,
+  LoaderCircle
 } from 'lucide-react';
 import { ExamConfig, ExamType, Difficulty, TimeIntensity, Material, Question } from '../../types';
 import { generateExam, getDailyExamQuota, DailyExamQuota } from '../../services/geminiService';
-import { extractTextFromFile } from '../../utils/extractText';
+import { extractDocumentWithMeta } from '../../utils/extractText';
 import { UploadedFileRecord } from './types';
 import Loader from '../Loader';
 
@@ -131,6 +132,8 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [isExtracting, setIsExtracting] = useState(false);
+  const [extractingFileName, setExtractingFileName] = useState<string | null>(null);
   const [dailyQuota, setDailyQuota] = useState<DailyExamQuota | null>(null);
 
   useEffect(() => {
@@ -168,72 +171,88 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
   const handleProcessFiles = async (files: File[]) => {
     const newMaterials: Material[] = [];
     const errors: string[] = [];
+    setIsExtracting(true);
 
-    for (const file of files) {
-      const ext = file.name.split('.').pop()?.toLowerCase() || '';
-      if (ext === 'pptx' || ext === 'ppt') {
-        errors.push(`${file.name}: PowerPoint uploads are temporarily paused. Please export to PDF or upload a .pdf, .docx, or .txt file.`);
-        continue;
-      }
-
-      if (file.size > 15 * 1024 * 1024) {
-        errors.push(`${file.name} exceeds the 15MB limit.`);
-        continue;
-      }
-
-      try {
-        const authToken = await getToken().catch(() => null);
-        const textContent = await extractTextFromFile(file, authToken);
-        const extMimeMap: Record<string, string> = {
-          pdf: 'application/pdf',
-          docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          txt: 'text/plain',
-          md: 'text/markdown',
-          png: 'image/png',
-          jpg: 'image/jpeg',
-          jpeg: 'image/jpeg',
-          webp: 'image/webp',
-        };
-        const resolvedMimeType =
-          file.type && file.type !== 'application/octet-stream'
-            ? file.type
-            : extMimeMap[ext] || 'text/plain';
-
-        newMaterials.push({
-          name: file.name,
-          content: textContent,
-          mimeType: resolvedMimeType
-        });
-
-        // Record into history
-        const fileRecord: UploadedFileRecord = {
-          id: `file_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-          name: file.name,
-          size: file.size,
-          type: file.type || file.name.split('.').pop() || 'unknown',
-          uploadedAt: new Date().toISOString(),
-          contentSnippet: textContent.slice(0, 180).trim() + (textContent.length > 180 ? '...' : ''),
-          fullContent: textContent,
-          mimeType: file.type
-        };
-
-        if (onFileUploaded) {
-          onFileUploaded(fileRecord);
+    try {
+      for (const file of files) {
+        setExtractingFileName(file.name);
+        const ext = file.name.split('.').pop()?.toLowerCase() || '';
+        if (ext === 'pptx' || ext === 'ppt') {
+          errors.push(`${file.name}: PowerPoint uploads are temporarily paused. Please export to PDF or upload a .pdf, .docx, or .txt file.`);
+          continue;
         }
 
-        // Save to localStorage
+        if (file.size > 15 * 1024 * 1024) {
+          errors.push(`${file.name} exceeds the 15MB limit.`);
+          continue;
+        }
+
         try {
-          const saved = localStorage.getItem('soma_uploaded_files');
-          const list: UploadedFileRecord[] = saved ? JSON.parse(saved) : [];
-          localStorage.setItem('soma_uploaded_files', JSON.stringify([fileRecord, ...list]));
-        } catch {
-          // ignore
+          const authToken = await getToken().catch(() => null);
+          const extraction = await extractDocumentWithMeta(file, authToken);
+          const textContent = extraction.text;
+          const extMimeMap: Record<string, string> = {
+            pdf: 'application/pdf',
+            docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            txt: 'text/plain',
+            md: 'text/markdown',
+            png: 'image/png',
+            jpg: 'image/jpeg',
+            jpeg: 'image/jpeg',
+            webp: 'image/webp',
+          };
+          const resolvedMimeType =
+            file.type && file.type !== 'application/octet-stream'
+              ? file.type
+              : extMimeMap[ext] || 'text/plain';
+
+          newMaterials.push({
+            name: file.name,
+            content: textContent,
+            mimeType: resolvedMimeType,
+            method: extraction.method,
+            confidence: extraction.confidence,
+            pages: extraction.pages,
+            warnings: extraction.warnings,
+            processingTimeMs: extraction.processingTimeMs,
+          });
+
+          const fileRecord: UploadedFileRecord = {
+            id: `file_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+            name: file.name,
+            size: file.size,
+            type: file.type || file.name.split('.').pop() || 'unknown',
+            uploadedAt: new Date().toISOString(),
+            contentSnippet: textContent.slice(0, 180).trim() + (textContent.length > 180 ? '...' : ''),
+            fullContent: textContent,
+            mimeType: resolvedMimeType,
+            method: extraction.method,
+            confidence: extraction.confidence,
+            pages: extraction.pages,
+            warnings: extraction.warnings,
+            processingTimeMs: extraction.processingTimeMs,
+          };
+
+          if (onFileUploaded) {
+            onFileUploaded(fileRecord);
+          }
+
+          try {
+            const saved = localStorage.getItem('soma_uploaded_files');
+            const list: UploadedFileRecord[] = saved ? JSON.parse(saved) : [];
+            localStorage.setItem('soma_uploaded_files', JSON.stringify([fileRecord, ...list]));
+          } catch {
+            // ignore local history persistence errors
+          }
+        } catch (err) {
+          console.error(`[Page1Studio] File extraction failed for ${file.name}:`, err);
+          const reason = err instanceof Error && err.message ? err.message : 'Unexpected extraction error';
+          errors.push(`Failed to extract text from ${file.name}: ${reason}`);
         }
-      } catch (err) {
-        console.error(`[Page1Studio] File extraction failed for ${file.name}:`, err);
-        const reason = err instanceof Error && err.message ? err.message : 'Unexpected extraction error';
-        errors.push(`Failed to extract text from ${file.name}: ${reason}`);
       }
+    } finally {
+      setIsExtracting(false);
+      setExtractingFileName(null);
     }
 
     if (errors.length > 0) {
@@ -259,6 +278,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
 
   const handleLaunchExam = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (isExtracting) return;
     setErrorMessage(null);
 
     const activeTopics = (config.topics || promptText).trim();
@@ -381,23 +401,47 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
           {/* Attached Files List Chips */}
           {materials.length > 0 && (
             <div className="flex flex-wrap gap-2 pt-2 border-t border-border dark:border-[#27272a] border-[#e4e4e7]">
-              {materials.map((mat, idx) => (
-                <div
-                  key={idx}
-                  className="flex items-center gap-1.5 px-2.5 py-1 text-xs bg-surface-2 dark:bg-[#18181b] bg-[#f4f4f5] border border-border dark:border-[#27272a] border-[#d4d4d8] text-text-1"
-                >
-                  <FileText className="size-3 text-text-2 dark:text-zinc-400 text-zinc-600" />
-                  <span className="truncate max-w-[180px]">{mat.name}</span>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveMaterial(idx)}
-                    className="text-text-3 dark:text-zinc-400 text-zinc-500 hover:text-text-1 dark:hover:text-white hover:text-black ml-1"
-                    title="Remove file"
+              {materials.map((mat, idx) => {
+                const usesOcr = Boolean(mat.method && (mat.method.includes('ocr') || mat.method.includes('vision') || mat.method.includes('scanned')));
+                const metadataTitle = [
+                  mat.method ? `Method: ${mat.method}` : null,
+                  typeof mat.confidence === 'number' ? `Confidence: ${Math.round(mat.confidence * 100)}%` : null,
+                  mat.pages && mat.pages > 1 ? `Pages: ${mat.pages}` : null,
+                  mat.warnings?.length ? mat.warnings.join(' ') : null,
+                ].filter(Boolean).join(' | ');
+
+                return (
+                  <div
+                    key={idx}
+                    className="flex items-center gap-1.5 px-2.5 py-1 text-xs bg-surface-2 dark:bg-[#18181b] bg-[#f4f4f5] border border-border dark:border-[#27272a] border-[#d4d4d8] text-text-1"
+                    title={metadataTitle || undefined}
                   >
-                    <X className="size-3" />
-                  </button>
-                </div>
-              ))}
+                    <FileText className="size-3 text-text-2 dark:text-zinc-400 text-zinc-600" />
+                    <span className="truncate max-w-[180px]">{mat.name}</span>
+                    {usesOcr && (
+                      <span className="font-mono text-[10px] text-text-2 dark:text-zinc-300 text-zinc-600">
+                        [OCR{mat.pages && mat.pages > 1 ? ` · ${mat.pages}p` : ''}]
+                      </span>
+                    )}
+                    {usesOcr && typeof mat.confidence === 'number' && (
+                      <span className="font-mono text-[10px] text-text-3 dark:text-zinc-400 text-zinc-500">
+                        {Math.round(mat.confidence * 100)}%
+                      </span>
+                    )}
+                    {mat.warnings && mat.warnings.length > 0 && (
+                      <span className="font-mono text-[10px] text-text-3 dark:text-zinc-400 text-zinc-500">[WARNING]</span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveMaterial(idx)}
+                      className="text-text-3 dark:text-zinc-400 text-zinc-500 hover:text-text-1 dark:hover:text-white hover:text-black ml-1"
+                      title="Remove file"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
 
@@ -410,6 +454,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                 type="file"
                 multiple
                 accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp"
+                disabled={isExtracting}
                 onChange={(e) => {
                   if (e.target.files && e.target.files.length > 0) {
                     void handleProcessFiles(Array.from(e.target.files));
@@ -421,11 +466,12 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-surface-2 dark:bg-[#18181b] bg-[#f4f4f5] hover:bg-surface-3 dark:hover:bg-[#27272a] hover:bg-[#e4e4e7] text-text-2 dark:text-zinc-300 text-zinc-700 hover:text-text-1 dark:hover:text-white hover:text-black border border-border dark:border-[#27272a] border-[#d4d4d8] transition-colors font-medium"
-                title="Attach study files (PDF, DOCX, TXT, MD, Images)"
+                disabled={isExtracting}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-surface-2 dark:bg-[#18181b] bg-[#f4f4f5] hover:bg-surface-3 dark:hover:bg-[#27272a] hover:bg-[#e4e4e7] text-text-2 dark:text-zinc-300 text-zinc-700 hover:text-text-1 dark:hover:text-white hover:text-black border border-border dark:border-[#27272a] border-[#d4d4d8] transition-colors font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                title={isExtracting ? 'Extracting text from the selected file' : 'Attach study files (PDF, DOCX, TXT, MD, Images)'}
               >
-                <Upload className="size-3.5" />
-                <span>Attach Files</span>
+                {isExtracting ? <LoaderCircle className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
+                <span>{isExtracting ? 'Extracting' : 'Attach Files'}</span>
               </button>
 
               <button
@@ -442,6 +488,13 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                 {showConfig ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
               </button>
             </div>
+
+            {isExtracting && (
+              <div className="w-full flex items-center gap-2 text-[11px] font-mono text-text-3 dark:text-zinc-400 text-zinc-500" role="status" aria-live="polite">
+                <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
+                <span>Extracting {extractingFileName || 'file'}...</span>
+              </div>
+            )}
 
             {/* Right Controls: Model / Session indicator and Launch CTA */}
             <div className="flex items-center gap-3">
@@ -469,7 +522,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
 
               <button
                 type="submit"
-                disabled={Boolean(dailyQuota && !dailyQuota.isUnlimited && dailyQuota.remaining === 0)}
+                disabled={isExtracting || Boolean(dailyQuota && !dailyQuota.isUnlimited && dailyQuota.remaining === 0)}
                 className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-white bg-black text-black dark:text-black text-white text-xs sm:text-sm font-semibold hover:bg-zinc-200 dark:hover:bg-zinc-200 hover:bg-zinc-800 active:scale-[0.98] transition-all shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <span>Launch Exam</span>

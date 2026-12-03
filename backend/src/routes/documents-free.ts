@@ -133,11 +133,17 @@ router.post(
         processingTimeMs: processingTime
       });
 
-      // Send sanitized, friendly error message to browser
-      return res.status(500).json({
+      const statusCode = Number(err?.statusCode) || 500;
+      const isKnownOperationalError = statusCode >= 400 && statusCode < 600 && err?.code;
+      const message = isKnownOperationalError
+        ? err.message
+        : 'Unable to extract text from document. Please ensure the file is not corrupted.';
+
+      // Send a clear, sanitized operational error message to the browser.
+      return res.status(statusCode).json({
         success: false,
-        error: 'Unable to extract text from document. Please ensure the file is not corrupted.',
-        code: 'EXTRACTION_ERROR'
+        error: message,
+        code: isKnownOperationalError ? err.code : 'EXTRACTION_ERROR'
       });
     }
   })
@@ -148,12 +154,14 @@ router.post(
  * @desc    Health check
  * @access  Public
  */
-router.get('/health', (_req: Request, res: Response) => {
+router.get('/health', async (_req: Request, res: Response) => {
+  const capabilities = await freeOcrService.getCapabilities();
   return res.status(200).json({
     success: true,
     service: 'document-extraction',
     status: 'healthy',
-    processors: ['pdf-parse', 'mammoth-docx', 'pptx-zip-xml', 'tesseract-ocr', 'plain-text']
+    processors: ['pdf-parse', 'mammoth-docx', 'pptx-zip-xml', 'plain-text'],
+    capabilities,
   });
 });
 

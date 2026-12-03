@@ -32,6 +32,11 @@ export interface Material {
   name: string;
   content: string; // plain text extracted from file
   mimeType: string;
+  method?: string;
+  confidence?: number;
+  pages?: number;
+  warnings?: string[];
+  processingTimeMs?: number;
 }
 
 export interface Question {
@@ -81,4 +86,3 @@ export interface PerformanceInsight {
   topic?: string;
   metric?: number;
 }
-

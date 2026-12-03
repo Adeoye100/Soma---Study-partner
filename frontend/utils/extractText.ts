@@ -10,7 +10,19 @@ async function getAuthHeaders(explicitToken?: string | null): Promise<Record<str
   return { Authorization: `Bearer ${token}` };
 }
 
-export async function extractTextFromFile(file: File, token?: string | null): Promise<string> {
+export interface DocumentExtractionMeta {
+  text: string;
+  method: string;
+  confidence: number;
+  pages: number;
+  warnings: string[];
+  processingTimeMs: number;
+}
+
+export async function extractDocumentWithMeta(
+  file: File,
+  token?: string | null,
+): Promise<DocumentExtractionMeta> {
   const headers = await getAuthHeaders(token);
   const formData = new FormData();
   formData.append('file', file);
@@ -42,5 +54,18 @@ export async function extractTextFromFile(file: File, token?: string | null): Pr
     throw new Error('No readable text could be extracted from this file.');
   }
 
-  return String(extractedText);
+  const result = data?.data || data;
+  return {
+    text: String(extractedText),
+    method: typeof result?.method === 'string' ? result.method : 'text-extraction',
+    confidence: typeof result?.confidence === 'number' ? result.confidence : 1,
+    pages: typeof result?.pages === 'number' ? result.pages : 1,
+    warnings: Array.isArray(result?.warnings) ? result.warnings.filter((warning: unknown): warning is string => typeof warning === 'string') : [],
+    processingTimeMs: typeof result?.processingTimeMs === 'number' ? result.processingTimeMs : 0,
+  };
+}
+
+export async function extractTextFromFile(file: File, token?: string | null): Promise<string> {
+  const result = await extractDocumentWithMeta(file, token);
+  return result.text;
 }
