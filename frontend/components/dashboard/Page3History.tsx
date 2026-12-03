@@ -20,7 +20,7 @@ interface Page3HistoryProps {
   history: ExamResult[];
   onViewResult: (result: ExamResult) => void;
   onClearHistory: () => void;
-  onStartNewExam: (initialTopic?: string, fileContent?: string) => void;
+  onStartNewExam: (file?: UploadedFileRecord) => void;
 }
 
 export const Page3History: React.FC<Page3HistoryProps> = ({
@@ -327,7 +327,7 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
                 <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
                   <button
                     type="button"
-                    onClick={() => onStartNewExam(file.name.replace(/\.[^/.]+$/, ''), file.fullContent)}
+                    onClick={() => onStartNewExam(file)}
                     className="flex items-center gap-1.5 px-3 py-2 bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-all"
                     title="Generate personalized exam from this file"
                   >

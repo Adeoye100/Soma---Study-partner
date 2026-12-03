@@ -34,6 +34,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
 }) => {
   const [currentView, setCurrentView] = useState<DashboardView>('studio');
   const [studioVisitKey, setStudioVisitKey] = useState<number>(0);
+  const [studioSeed, setStudioSeed] = useState<UploadedFileRecord | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -43,13 +44,17 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   const handleSelectView = (v: DashboardView) => {
     if (v === 'studio') {
       setStudioVisitKey((prev) => prev + 1);
+      setStudioSeed(null);
     }
     setCurrentView(v);
     setMobileMenuOpen(false);
   };
 
-  const handleStartExamFromTopicOrFile = (initialTopic?: string, fileContent?: string) => {
-    handleSelectView('studio');
+  const handleStartExamFromTopicOrFile = (file?: UploadedFileRecord) => {
+    setStudioSeed(file ?? null);
+    setStudioVisitKey((prev) => prev + 1);
+    setCurrentView('studio');
+    setMobileMenuOpen(false);
   };
 
   const handleFileUploaded = (file: UploadedFileRecord) => {
@@ -144,6 +149,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               user={user}
               onExamStart={onExamStart}
               onFileUploaded={handleFileUploaded}
+              initialMaterial={studioSeed ?? undefined}
             />
           )}
 

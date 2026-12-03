@@ -24,6 +24,7 @@ interface Page1StudioProps {
   user: User;
   onExamStart: (questions: Question[], config: ExamConfig) => void;
   onFileUploaded?: (file: UploadedFileRecord) => void;
+  initialMaterial?: UploadedFileRecord;
 }
 
 // Time-based welcome message pools fitting the exam / study context strictly from the user's list:
@@ -133,12 +134,28 @@ const isTopicOutlineText = (text: string): boolean => {
 export const Page1Studio: React.FC<Page1StudioProps> = ({
   user,
   onExamStart,
-  onFileUploaded
+  onFileUploaded,
+  initialMaterial,
 }) => {
   const { getToken } = useClerkAuth();
   const rawUserName = user.user_metadata?.full_name || user.email?.split('@')[0] || 'Learner';
   const nameParts = rawUserName.trim().split(/\s+/);
   const displayName = nameParts.length > 1 ? `${nameParts[0]} ${nameParts[1][0].toUpperCase()}.` : nameParts[0];
+
+  const initialMaterialContent = initialMaterial?.fullContent?.trim() || '';
+  const initialMaterialTopic = initialMaterial?.name.replace(/\.[^/.]+$/, '') || '';
+  const initialMaterialEntry: Material | null = initialMaterialContent
+    ? {
+        name: initialMaterial?.name || 'Study material',
+        content: initialMaterialContent,
+        mimeType: initialMaterial?.mimeType || initialMaterial?.type || 'text/plain',
+        method: initialMaterial?.method,
+        confidence: initialMaterial?.confidence,
+        pages: initialMaterial?.pages,
+        warnings: initialMaterial?.warnings,
+        processingTimeMs: initialMaterial?.processingTimeMs,
+      }
+    : null;
 
   // Random, time-based welcome message initialized on mount/refresh/view switch
   const [welcomeTemplate, setWelcomeTemplate] = useState<string>(() => {
@@ -150,8 +167,8 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
   }, []);
 
   // Exam Generation State
-  const [promptText, setPromptText] = useState('');
-  const [materials, setMaterials] = useState<Material[]>([]);
+  const [promptText, setPromptText] = useState(initialMaterialTopic);
+  const [materials, setMaterials] = useState<Material[]>(() => initialMaterialEntry ? [initialMaterialEntry] : []);
   const [showConfig, setShowConfig] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -174,8 +191,8 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
 
   // Configuration options
   const [config, setConfig] = useState<ExamConfig>({
-    title: '',
-    topics: '',
+    title: initialMaterialTopic ? `${initialMaterialTopic.slice(0, 30)} Exam` : '',
+    topics: initialMaterialTopic,
     type: ExamType.OBJECTIVE,
     difficulty: Difficulty.INTERMEDIATE,
     intensity: TimeIntensity.MODERATE,
@@ -401,6 +418,13 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
         onDrop={handleDrop}
       >
         <form onSubmit={handleLaunchExam} className="flex flex-col gap-3">
+          {initialMaterial && (
+            <div className="flex items-center gap-2 border-b border-border pb-2 text-[11px] font-mono text-text-3" role="status" aria-live="polite">
+              <FileText className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>Loaded from History &amp; Study Materials: {initialMaterial.name}</span>
+            </div>
+          )}
+
           {/* Main Search / Prompt Input */}
           <div className="relative flex items-start gap-3">
             <textarea

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { User } from '@supabase/supabase-js';
 import Page1Studio from './Page1Studio';
 import { supabase } from '../../services/supabase';
@@ -60,6 +60,7 @@ describe('Page1Studio file upload (Clerk-authenticated user)', () => {
   });
 
   afterEach(() => {
+    cleanup();
     vi.restoreAllMocks();
     localStorage.clear();
   });
@@ -103,6 +104,29 @@ describe('Page1Studio file upload (Clerk-authenticated user)', () => {
     expect(screen.queryByText(/Failed to extract text from/i)).not.toBeInTheDocument();
     expect(screen.getByText('MySQLNotesForProfessionals.pdf')).toBeInTheDocument();
     expect(screen.getByText('LectureNotes.docx')).toBeInTheDocument();
+  });
+
+  it('preloads the selected History material into the New Exam studio', () => {
+    render(
+      <Page1Studio
+        user={clerkMappedUser}
+        onExamStart={vi.fn()}
+        initialMaterial={{
+          id: 'history-file-1',
+          name: 'MySQLNotesForProfessionals.pdf',
+          size: 1024,
+          type: 'application/pdf',
+          mimeType: 'application/pdf',
+          uploadedAt: new Date().toISOString(),
+          contentSnippet: 'MySQL study material',
+          fullContent: 'Chapter 1: Relational databases, tables, keys, and SQL queries.',
+        }}
+      />
+    );
+
+    expect(screen.getByDisplayValue('MySQLNotesForProfessionals')).toBeInTheDocument();
+    expect(screen.getByText('MySQLNotesForProfessionals.pdf')).toBeInTheDocument();
+    expect(screen.getByText(/Loaded from History & Study Materials/i)).toBeInTheDocument();
   });
 
   it('shows a paused notice when a .pptx file is dropped without calling backend extraction', async () => {
