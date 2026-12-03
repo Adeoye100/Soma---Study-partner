@@ -238,7 +238,10 @@ export const evaluateExam = async (
     score: r.score,
     feedback: r.feedback,
     isCorrect: r.isCorrect,
-    topic: r.topic || 'General'
+    topic: r.topic || 'General',
+    ...(typeof r.correctAnswer === 'string' && r.correctAnswer.trim()
+      ? { correctAnswer: r.correctAnswer.trim() }
+      : {}),
   }));
 };
 

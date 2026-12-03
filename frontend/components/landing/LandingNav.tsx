@@ -119,7 +119,7 @@ export const LandingNav: React.FC<LandingNavProps> = ({ onScrollToSection }) => 
             >
               <div className="relative size-4">
                 <span
-                  className={`absolute left-0 block h-0.5 w-4 bg-current transition-all duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  className={`absolute left-0 block h-0.5 w-4 bg-current transition-all duration-250 ease-snap ${
                     mobileOpen ? 'top-2 rotate-45' : 'top-1'
                   }`}
                 />
@@ -129,7 +129,7 @@ export const LandingNav: React.FC<LandingNavProps> = ({ onScrollToSection }) => 
                   }`}
                 />
                 <span
-                  className={`absolute left-0 block h-0.5 w-4 bg-current transition-all duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  className={`absolute left-0 block h-0.5 w-4 bg-current transition-all duration-250 ease-snap ${
                     mobileOpen ? 'top-2 -rotate-45' : 'top-3'
                   }`}
                 />

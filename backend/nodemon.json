@@ -1,0 +1,12 @@
+{
+  "watch": ["src"],
+  "ext": "ts",
+  "ignore": [
+    "src/**/*.test.ts",
+    "logs/**",
+    "uploads/**",
+    "temp/**",
+    "dist/**"
+  ],
+  "exec": "ts-node -r tsconfig-paths/register src/index.ts"
+}

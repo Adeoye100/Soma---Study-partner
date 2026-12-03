@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { config } from '@/config';
 import { AIServiceError } from '@/middleware/errorHandler';
 import { TextSanitizer } from '@/services/file-processing/TextSanitizer';
@@ -442,6 +443,10 @@ export const buildExamPrompt = (
         misconceptions or related-but-incorrect concepts
       - Options must be DIFFERENT lengths and structures
         — not symmetrically formatted
+      - RANDOMIZE OPTION ORDER FOR EVERY QUESTION: shuffle the 4 options
+        so the correct answer appears unpredictably across positions 1, 2,
+        3, and 4 (balanced across the exam — NEVER repeatedly place the
+        correct answer in the first option or follow a fixed pattern)
       - NEVER use: "All of the above", "None of the above",
         "Both A and B" — these are lazy options`
       : `
@@ -460,6 +465,10 @@ export const buildExamPrompt = (
         or related-but-incorrect facts from the material
       - Options must be DIFFERENT lengths and structures
         — not symmetrically formatted
+      - RANDOMIZE OPTION ORDER FOR EVERY QUESTION: shuffle the 4 options
+        so the correct answer appears unpredictably across positions 1, 2,
+        3, and 4 (balanced across the exam — NEVER repeatedly place the
+        correct answer in the first option or follow a fixed pattern)
       - NEVER use: "All of the above", "None of the above",
         "Both A and B" — these are lazy options`,
 
@@ -836,7 +845,7 @@ export function parseGeminiResponse(
 
   // Step 4 — Validate and sanitise each question
   // THIS IS WHERE FALLBACKS MUST BE ELIMINATED
-  return questions.map((q: any, index: number) => {
+  const parsedQuestions: Question[] = questions.map((q: any, index: number) => {
 
     // ── question_text ────────────────────────
     const questionText = typeof q.question_text === 'string'
@@ -930,7 +939,7 @@ export function parseGeminiResponse(
     }
 
     // ── correct_answer ───────────────────────
-    const correctAnswer = typeof q.correct_answer === 'string'
+    let correctAnswer = typeof q.correct_answer === 'string'
       ? q.correct_answer.trim()
       : typeof q.answer === 'string'
         ? q.answer.trim()
@@ -945,17 +954,18 @@ export function parseGeminiResponse(
     // For OBJECTIVE: correct_answer must match one of the options
     if (config.type === 'OBJECTIVE' && options.length > 0) {
       const exactMatch = options.includes(correctAnswer)
-      const caseMatch  = options.some(
+      const caseMatchedOption = options.find(
         o => o.toLowerCase() === correctAnswer.toLowerCase()
       )
 
-      if (!exactMatch && !caseMatch) {
-        // Log warning but don't throw — use first option as fallback
+      if (!exactMatch && caseMatchedOption) {
+        correctAnswer = caseMatchedOption
+      } else if (!exactMatch && !caseMatchedOption) {
+        // Log warning but don't throw — try partial match
         winston.warn(
           `[parseGemini] Q${index+1}: correct_answer "${correctAnswer}" ` +
           `does not match any option. Options: ${JSON.stringify(options)}`
         )
-        // Try to find best match
         const partialMatch = options.find(o =>
           o.toLowerCase().includes(correctAnswer.toLowerCase()) ||
           correctAnswer.toLowerCase().includes(o.toLowerCase())
@@ -996,7 +1006,65 @@ export function parseGeminiResponse(
                         ? q.subject
                         : config.subject || ''
     }
-  })
+  });
+
+  return config.type === 'OBJECTIVE' ? shuffleObjectiveOptions(parsedQuestions) : parsedQuestions;
+}
+
+/**
+ * Cryptographically shuffles options on each OBJECTIVE question using Fisher-Yates
+ * so correct answers never cluster at index 0 (or any fixed positional pattern).
+ * TRUE_FALSE, SHORT_ANSWER, and ESSAY questions keep their canonical option order.
+ */
+export function shuffleObjectiveOptions(questions: Question[]): Question[] {
+  const shuffleArray = <T,>(items: T[]): T[] => {
+    const copy = [...items];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = crypto.randomInt(i + 1);
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  };
+
+  const runShufflePass = (input: Question[]): Question[] =>
+    input.map((q) => {
+      if (q.question_type !== 'OBJECTIVE' || !Array.isArray(q.options) || q.options.length < 2) {
+        return q;
+      }
+      return {
+        ...q,
+        options: shuffleArray(q.options),
+      };
+    });
+
+  let shuffled = runShufflePass(questions);
+
+  const objectiveCount = shuffled.filter(
+    (q) => q.question_type === 'OBJECTIVE' && Array.isArray(q.options) && q.options.length >= 2
+  ).length;
+
+  // Anti-clustering guard: for exams with 4+ objective questions, avoid >=70% landing on one index
+  if (objectiveCount >= 4) {
+    for (let retry = 0; retry < 5; retry++) {
+      const indexCounts = new Map<number, number>();
+      for (const q of shuffled) {
+        if (q.question_type !== 'OBJECTIVE' || !Array.isArray(q.options)) continue;
+        const ansIdx = q.options.findIndex(
+          (opt) => opt.toLowerCase() === (q.correct_answer || '').toLowerCase()
+        );
+        if (ansIdx >= 0) {
+          indexCounts.set(ansIdx, (indexCounts.get(ansIdx) || 0) + 1);
+        }
+      }
+      const maxAtSingleIndex = Math.max(0, ...indexCounts.values());
+      if (maxAtSingleIndex / objectiveCount < 0.7) {
+        break;
+      }
+      shuffled = runShufflePass(questions);
+    }
+  }
+
+  return shuffled;
 }
 
 async function generateAndParseWithRetry(

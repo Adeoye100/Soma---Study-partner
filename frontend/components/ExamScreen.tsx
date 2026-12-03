@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import Loader from './Loader';
 import ShaderBackground from './ShaderBackground';
 import QuestionPinButton from './QuestionPinButton';
+import { syncPinnedQuestionAnswers } from '../services/pinnedQuestions';
 
 interface ExamScreenProps {
   questions: Question[];
@@ -68,7 +69,12 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish }) 
     const timeTaken = Math.max(0, totalTime - timeLeft);
     try {
       const evaluations = await evaluateExam(questions, userAnswers.map(a => a || 'No answer provided.'), timeTaken);
-      onFinish({ questions, userAnswers, evaluations, timeTaken, config });
+      const hydratedQuestions = questions.map((q, idx) => ({
+        ...q,
+        correctAnswer: q.correctAnswer || evaluations[idx]?.correctAnswer || '',
+      }));
+      syncPinnedQuestionAnswers(hydratedQuestions, evaluations);
+      onFinish({ questions: hydratedQuestions, userAnswers, evaluations, timeTaken, config });
     } catch (error) {
       console.error('[ExamScreen] Evaluation failed:', error);
       // Fallback: finish with empty evaluations so the UI doesn't hang

@@ -4,6 +4,7 @@ import {
   getQuestionPinId,
   loadPinnedQuestions,
   removePinnedQuestion,
+  syncPinnedQuestionAnswers,
   togglePinnedQuestion,
 } from './pinnedQuestions';
 import { Question } from '../types';
@@ -35,5 +36,38 @@ describe('pinned questions', () => {
   it('removes a pinned question by its vault id', () => {
     togglePinnedQuestion(question);
     expect(removePinnedQuestion(getQuestionPinId(question))).toEqual([]);
+  });
+
+  it('backfills real answers for questions pinned during a live exam once evaluated', () => {
+    const liveExamQuestion: Question = {
+      id: 'clerk-q-42',
+      question: 'Which OOP pillar lets subclasses override a shared method?',
+      correctAnswer: '',
+      topic: 'Polymorphism',
+      options: ['Encapsulation', 'Polymorphism', 'Abstraction', 'Composition'],
+    };
+
+    // Pin during live exam before answer keys are revealed
+    expect(togglePinnedQuestion(liveExamQuestion, 'OOP Exam')).toBe(true);
+    expect(loadPinnedQuestions()[0].answer).toMatch(/submit this exam/i);
+
+    // After exam submission, backend evaluation returns the real correctAnswer and explanation
+    syncPinnedQuestionAnswers(
+      [liveExamQuestion],
+      [
+        {
+          score: 10,
+          isCorrect: true,
+          topic: 'Polymorphism',
+          correctAnswer: 'Polymorphism',
+          feedback: 'Correct! Polymorphism dispatches overridden methods by runtime type.',
+        },
+      ]
+    );
+
+    const updated = loadPinnedQuestions();
+    expect(updated).toHaveLength(1);
+    expect(updated[0].answer).toContain('Polymorphism');
+    expect(updated[0].answer).toContain('runtime type');
   });
 });

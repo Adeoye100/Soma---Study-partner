@@ -5,6 +5,7 @@ import {
   parseGeminiResponse,
   classifyMaterialMode,
   buildExamPrompt,
+  shuffleObjectiveOptions,
 } from '@/services/geminiService';
 import { config } from '@/config';
 import winston from 'winston';
@@ -518,6 +519,70 @@ ${sa}
       expect(prompt).toContain('CONTENT ANCHORING RULES (CRITICAL)');
       expect(prompt).toContain('Questions must NOT be answerable from general');
       expect(prompt).not.toContain('SYLLABUS / TOPIC OUTLINE MODE');
+    });
+
+    it('instructs the AI to randomize OBJECTIVE option order and shuffles biased index-0 answers', () => {
+      const prompt = buildExamPrompt(oopHandwrittenOutline, {
+        subject: 'OOP',
+        type: 'OBJECTIVE',
+        difficulty: 'medium',
+        numQuestions: 10,
+      });
+
+      expect(prompt).toContain('RANDOMIZE OPTION ORDER FOR EVERY QUESTION');
+
+      // Simulate an AI response where EVERY correct answer was placed at index 0
+      const biasedPayload = JSON.stringify(
+        Array.from({ length: 10 }, (_, i) => ({
+          question_text: `Question ${i + 1}: Which concept best explains OOP principle #${i + 1}?`,
+          question_type: 'OBJECTIVE',
+          options: [
+            `Correct answer text for question ${i + 1}`,
+            `Distractor one for question ${i + 1}`,
+            `Distractor two for question ${i + 1}`,
+            `Distractor three for question ${i + 1}`,
+          ],
+          correct_answer: `Correct answer text for question ${i + 1}`,
+          explanation: 'Standard OOP definition.',
+          difficulty: 'medium',
+          topic: 'OOP',
+          order_index: i + 1,
+          points: 2,
+          subject: 'OOP',
+        }))
+      );
+
+      const parsed = parseGeminiResponse(biasedPayload, {
+        type: 'OBJECTIVE',
+        subject: 'OOP',
+        difficulty: 'medium',
+      });
+
+      expect(parsed).toHaveLength(10);
+      const answerIndices = parsed.map((q) => q.options.indexOf(q.correct_answer));
+      // Every correct_answer must still exist verbatim in its shuffled options
+      expect(answerIndices.every((idx) => idx >= 0 && idx < 4)).toBe(true);
+      // Anti-clustering guard ensures answers are no longer stuck at index 0
+      const indexZeroCount = answerIndices.filter((idx) => idx === 0).length;
+      expect(indexZeroCount).toBeLessThan(7);
+      expect(new Set(answerIndices).size).toBeGreaterThan(1);
+
+      // TRUE_FALSE keeps canonical ["True", "False"] ordering
+      const tfShuffled = shuffleObjectiveOptions([
+        {
+          question_text: 'Encapsulation hides internal state.',
+          question_type: 'TRUE_FALSE',
+          options: ['True', 'False'],
+          correct_answer: 'True',
+          explanation: 'True.',
+          difficulty: 'easy',
+          topic: 'OOP',
+          order_index: 1,
+          points: 1,
+          subject: 'OOP',
+        },
+      ]);
+      expect(tfShuffled[0].options).toEqual(['True', 'False']);
     });
   });
 });

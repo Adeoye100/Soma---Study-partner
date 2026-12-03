@@ -55,6 +55,7 @@ export interface Evaluation {
   feedback: string;
   isCorrect: boolean;
   topic: string;
+  correctAnswer?: string;
 }
 
 export interface ExamResult {

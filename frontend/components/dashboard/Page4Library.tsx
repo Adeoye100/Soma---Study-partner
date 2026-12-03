@@ -54,20 +54,30 @@ interface VaultCardProps {
   back: string;
   category: string;
   difficulty: string;
+  sourceTitle?: string;
   isPinned?: boolean;
   onUnpin?: (id: string) => void;
 }
 
-const VaultCard: React.FC<VaultCardProps> = ({ id, front, back, category, difficulty, isPinned = false, onUnpin }) => {
+const VaultCard: React.FC<VaultCardProps> = ({
+  id,
+  front,
+  back,
+  category,
+  difficulty,
+  sourceTitle,
+  isPinned = false,
+  onUnpin,
+}) => {
   const [isFlipped, setIsFlipped] = useState(false);
 
   return (
-    <article className="relative min-h-[220px] bg-surface-1 border border-border hover:border-white/60 transition-colors duration-200">
+    <article className="relative min-h-[220px] bg-surface-1 border border-border hover:border-foreground/50 transition-colors duration-200">
       <button
         type="button"
         onClick={() => setIsFlipped((previous) => !previous)}
         aria-label={isFlipped ? `Show question: ${front}` : `Show answer: ${front}`}
-        className="group w-full min-h-[220px] p-5 text-left flex flex-col justify-between select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white focus-visible:ring-inset"
+        className="group w-full min-h-[220px] p-5 text-left flex flex-col justify-between select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
       >
         <div className={`flex items-center justify-between text-xs font-mono text-text-3 mb-2 ${isPinned ? 'pr-8' : ''}`}>
           <span className="uppercase text-[10px] px-1.5 py-0.5 bg-surface-2 border border-border text-text-2">
@@ -88,8 +98,10 @@ const VaultCard: React.FC<VaultCardProps> = ({ id, front, back, category, diffic
         </div>
 
         <div className="flex items-center justify-between text-[11px] font-mono text-text-3 pt-3 border-t border-border/50 gap-3">
-          <span className="shrink-0">Difficulty: {difficulty}</span>
-          <span className="text-text-2 group-hover:text-text-1 transition-colors text-right">
+          <span className="truncate">
+            {isPinned ? (sourceTitle ? `Source: ${sourceTitle}` : 'Pinned Question') : `Difficulty: ${difficulty}`}
+          </span>
+          <span className="text-text-2 group-hover:text-text-1 transition-colors text-right shrink-0">
             {isFlipped ? 'Click to show prompt' : 'Click to reveal answer'}
           </span>
         </div>
@@ -101,7 +113,7 @@ const VaultCard: React.FC<VaultCardProps> = ({ id, front, back, category, diffic
           onClick={() => onUnpin(id)}
           aria-label="Unpin question"
           title="Remove from Knowledge Vault"
-          className="absolute top-4 right-4 z-10 p-1 text-text-2 hover:bg-surface-2 hover:text-text-1 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white"
+          className="absolute top-4 right-4 z-10 p-1 text-text-2 hover:bg-surface-2 hover:text-text-1 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
           <X className="size-3.5" aria-hidden="true" />
         </button>
@@ -174,7 +186,7 @@ export const Page4Library: React.FC = () => {
               className={`px-3 py-1.5 text-xs transition-all ${
                 selectedCategory === cat
                   ? 'bg-primary text-primary-foreground font-semibold'
-                  : 'bg-surface-1 text-text-2 border border-border hover:border-white/40'
+                  : 'bg-surface-1 text-text-2 border border-border hover:border-foreground/40'
               }`}
             >
               {cat}
@@ -190,7 +202,7 @@ export const Page4Library: React.FC = () => {
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             placeholder="Search concepts..."
-            className="w-full pl-8 pr-3 py-1.5 bg-surface-1 border border-border text-xs text-text-1 placeholder:text-text-3 focus:outline-none focus:border-white"
+            className="w-full pl-8 pr-3 py-1.5 bg-surface-1 border border-border text-xs text-text-1 placeholder:text-text-3 focus:outline-none focus:border-foreground"
           />
         </div>
       </div>
@@ -213,6 +225,7 @@ export const Page4Library: React.FC = () => {
                 back={question.answer}
                 category={question.topic}
                 difficulty="Pinned"
+                sourceTitle={question.sourceTitle}
                 isPinned
                 onUnpin={handleUnpin}
               />
