@@ -150,7 +150,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onClick={() => onSelectView(item.id)}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white rounded-none border ${
                     isActive
-                      ? 'bg-white text-black border-white shadow-sm font-semibold'
+                      ? 'bg-primary text-primary-foreground border-primary shadow-sm font-semibold'
                       : 'text-text-2 hover:text-text-1 hover:bg-surface-2/70 border-transparent hover:border-border'
                   } ${collapsed ? 'justify-center px-0' : ''}`}
                   aria-current={isActive ? 'page' : undefined}
@@ -163,7 +163,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <span
                       className={`text-[9px] font-mono px-1.5 py-0.5 rounded-none uppercase ${
                         isActive
-                          ? 'bg-black text-white'
+                          ? 'bg-primary-foreground text-primary'
                           : 'bg-surface-3 text-text-2 border border-border'
                       }`}
                     >
@@ -206,7 +206,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onClick={() => onSelectView(item.id)}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white rounded-none border ${
                     isActive
-                      ? 'bg-white text-black border-white shadow-sm font-semibold'
+                      ? 'bg-primary text-primary-foreground border-primary shadow-sm font-semibold'
                       : 'text-text-2 hover:text-text-1 hover:bg-surface-2/70 border-transparent hover:border-border'
                   } ${collapsed ? 'justify-center px-0' : ''}`}
                   aria-current={isActive ? 'page' : undefined}

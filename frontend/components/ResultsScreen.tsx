@@ -1,11 +1,10 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { ExamResult } from '../types';
 import { CheckCircle2, XCircle, Download, RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import ShaderBackground from './ShaderBackground';
 
-// Fix: Declare jspdf and html2canvas on the window object to fix TypeScript errors.
 declare global {
   interface Window {
     jspdf: any;
@@ -20,6 +19,8 @@ interface ResultsScreenProps {
 
 const ResultsScreen: React.FC<ResultsScreenProps> = ({ result, onRestart }) => {
     const reportRef = useRef<HTMLDivElement>(null);
+    const [isDownloading, setIsDownloading] = useState(false);
+    const [downloadError, setDownloadError] = useState<string | null>(null);
     const { questions, evaluations, config } = result;
 
     const totalScore = useMemo(() => evaluations.reduce((sum, e) => sum + e.score, 0), [evaluations]);
@@ -42,18 +43,76 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({ result, onRestart }) => {
         }));
     }, [evaluations]);
 
-    const handleDownloadPdf = async () => {
-        const { jsPDF } = window.jspdf;
-        const html2canvas = window.html2canvas;
+    const escapeHtml = (value: unknown): string => String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
 
-        if (reportRef.current) {
-            const canvas = await html2canvas(reportRef.current, { scale: 2 });
-            const imgData = canvas.toDataURL('image/png');
-            const pdf = new jsPDF('p', 'mm', 'a4');
-            const pdfWidth = pdf.internal.pageSize.getWidth();
-            const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
-            pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
-            pdf.save('exam-report.pdf');
+    const downloadHtmlReport = () => {
+        const reportHtml = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Somma exam report</title>
+<style>
+body{margin:0;background:#09090b;color:#f4f4f5;font:15px/1.6 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-size:30px}h2{margin:32px 0 12px;font-size:20px}
+.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.stat,.question{border:1px solid #27272a;background:#121215;padding:16px}.stat strong{display:block;font-size:28px;margin-top:4px}.label{color:#a1a1aa;font-size:12px;text-transform:uppercase;letter-spacing:.08em}.question{margin-top:12px}.answer{margin-top:12px;color:#a1a1aa}.feedback{margin-top:12px;padding:12px;background:#18181b;border:1px solid #27272a;color:#a1a1aa}.feedback strong,.answer strong{color:#f4f4f5}
+@media(max-width:640px){.summary{grid-template-columns:1fr}}
+</style></head><body><main>
+<h1>Exam Results</h1><section class="summary">
+<div class="stat"><span class="label">Accuracy</span><strong>${accuracy.toFixed(1)}%</strong></div>
+<div class="stat"><span class="label">Correct</span><strong>${evaluations.filter(e => e.isCorrect).length}/${evaluations.length}</strong></div>
+<div class="stat"><span class="label">Type</span><strong>${escapeHtml(config.type)}</strong></div></section>
+<h2>Review</h2>${questions.map((question, index) => `<article class="question"><strong>${index + 1}. ${escapeHtml(question.question)}</strong><div class="answer"><strong>Answer:</strong> ${escapeHtml(result.userAnswers[index] || 'No answer')}</div><div class="feedback"><strong>Feedback:</strong><br>${escapeHtml(evaluations[index]?.feedback || 'No feedback available.')}</div></article>`).join('')}
+</main></body></html>`;
+        const blob = new Blob([reportHtml], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = 'somma-exam-report.html';
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        URL.revokeObjectURL(url);
+    };
+
+    const handleDownloadReport = async () => {
+        setIsDownloading(true);
+        setDownloadError(null);
+        try {
+            const jspdf = window.jspdf;
+            const html2canvas = window.html2canvas;
+            if (reportRef.current && jspdf?.jsPDF && html2canvas) {
+                const canvas = await html2canvas(reportRef.current, { scale: 2, backgroundColor: null });
+                const imgData = canvas.toDataURL('image/png');
+                const pdf = new jspdf.jsPDF('p', 'mm', 'a4');
+                const pdfWidth = pdf.internal.pageSize.getWidth();
+                const pageHeight = pdf.internal.pageSize.getHeight();
+                const imageHeight = (canvas.height * pdfWidth) / canvas.width;
+                let remainingHeight = imageHeight;
+                let offset = 0;
+                pdf.addImage(imgData, 'PNG', 0, offset, pdfWidth, imageHeight);
+                remainingHeight -= pageHeight;
+                while (remainingHeight > 0) {
+                    offset -= pageHeight;
+                    pdf.addPage();
+                    pdf.addImage(imgData, 'PNG', 0, offset, pdfWidth, imageHeight);
+                    remainingHeight -= pageHeight;
+                }
+                pdf.save('somma-exam-report.pdf');
+            } else {
+                downloadHtmlReport();
+            }
+        } catch (error) {
+            console.error('[ResultsScreen] Report download failed:', error);
+            try {
+                downloadHtmlReport();
+            } catch {
+                setDownloadError('The report could not be downloaded. Please try again.');
+            }
+        } finally {
+            setIsDownloading(false);
         }
     };
 
@@ -65,7 +124,7 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({ result, onRestart }) => {
     return (
         <div className="max-w-7xl mx-auto px-3 sm:px-4 md:px-6 animate-fade-in">
              <div ref={reportRef} className="bg-card text-card-foreground border border-border p-3 sm:p-6 md:p-8 rounded-xl shadow-xs transition-colors duration-200">
-                <ShaderBackground><div className="p-4 sm:p-6 md:p-8">
+                <ShaderBackground><div className="p-4 sm:p-6 md:p-8 text-card-foreground">
                     <h2 className="text-2xl sm:text-3xl font-bold text-center text-primary mb-6 transition-colors duration-200">Exam Results</h2>
 
                     {/* Summary */}
@@ -110,10 +169,10 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({ result, onRestart }) => {
                                     <div className="flex items-start gap-3">
                                         {evaluations[i].isCorrect ? <CheckCircle2 className="h-5 w-5 sm:h-6 sm:w-6 text-success flex-shrink-0 mt-1"/> : <XCircle className="h-5 w-5 sm:h-6 sm:w-6 text-destructive flex-shrink-0 mt-1"/>}
                                         <div className="min-w-0 flex-1">
-                                            <p className="font-semibold text-sm sm:text-base text-foreground break-words transition-colors duration-200">{i+1}. {q.question}</p>
-                                            <p className="text-xs sm:text-sm mt-2"><span className="font-semibold text-foreground">Answer:</span> <span className="text-muted-foreground transition-colors duration-200">{result.userAnswers[i] || "No answer"}</span></p>
+                                            <p className="font-semibold text-sm sm:text-base text-card-foreground break-words transition-colors duration-200">{i+1}. {q.question}</p>
+                                            <p className="text-xs sm:text-sm mt-2 text-card-foreground"><span className="font-semibold text-card-foreground">Answer:</span> <span className="text-muted-foreground transition-colors duration-200">{result.userAnswers[i] || "No answer"}</span></p>
                                             <div className="mt-3 bg-muted/60 border border-border/50 p-2 sm:p-3 rounded-md transition-colors duration-200">
-                                                <p className="font-semibold text-xs sm:text-sm text-foreground transition-colors duration-200">Feedback:</p>
+                                                <p className="font-semibold text-xs sm:text-sm text-card-foreground transition-colors duration-200">Feedback:</p>
                                                 <p className="text-xs sm:text-sm text-muted-foreground transition-colors duration-200">{evaluations[i].feedback}</p>
                                             </div>
                                         </div>
@@ -131,11 +190,14 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({ result, onRestart }) => {
                     <RotateCw className="h-4 w-4 mr-2" />
                     <span>Take Another</span>
                 </Button>
-                <Button onClick={handleDownloadPdf} className="w-full sm:w-auto h-11 px-6">
+                <Button onClick={handleDownloadReport} loading={isDownloading} className="w-full sm:w-auto h-11 px-6" aria-label="Download exam report">
                     <Download className="h-4 w-4 mr-2" />
-                    <span>Download</span>
+                    <span aria-live="polite">{isDownloading ? 'Preparing report…' : 'Download report'}</span>
                 </Button>
             </div>
+            {downloadError && (
+                <p className="mt-3 text-center text-sm text-destructive" role="alert">{downloadError}</p>
+            )}
         </div>
     );
 };

@@ -355,7 +355,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
           {name}
           {/* Organic underline brush curve */}
           <svg
-            className="absolute -bottom-1 left-0 w-full h-2 text-white/70 dark:text-white/70 text-zinc-900/70 overflow-visible"
+            className="absolute -bottom-1 left-0 w-full h-2 text-text-1/70 overflow-visible"
             viewBox="0 0 100 8"
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
@@ -388,10 +388,10 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
 
       {/* Conversational AI Prompt / Study Launcher Card */}
       <div
-        className={`w-full bg-surface-1 dark:bg-[#121215] bg-[#ffffff] border transition-all duration-200 p-4 sm:p-5 shadow-sm ${
+        className={`w-full bg-surface-1 border transition-all duration-200 p-4 sm:p-5 shadow-sm ${
           isDragging
-            ? 'border-white dark:border-white border-zinc-900 bg-surface-2 dark:bg-[#18181b] bg-[#f4f4f5]'
-            : 'border-border dark:border-[#27272a] border-[#e4e4e7]'
+            ? 'border-foreground bg-surface-2'
+            : 'border-border'
         }`}
         onDragOver={(e) => {
           e.preventDefault();
@@ -418,13 +418,13 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
               data-gramm_editor="false"
               data-enable-grammarly="false"
               placeholder="List specific topics (comma-separated), or leave blank to randomize questions from your attached materials..."
-              className="studio-prompt-textarea w-full bg-transparent resize-none text-sm sm:text-base font-normal leading-relaxed text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:placeholder:text-zinc-400 placeholder:opacity-100 focus:outline-none py-1.5 min-h-[68px]"
+              className="studio-prompt-textarea w-full bg-transparent resize-none text-sm sm:text-base font-normal leading-relaxed text-foreground placeholder:text-muted-foreground placeholder:opacity-100 focus:outline-none py-1.5 min-h-[68px]"
             />
           </div>
 
           {/* Attached Files List Chips */}
           {materials.length > 0 && (
-            <div className="flex flex-col gap-2 pt-2 border-t border-border dark:border-[#27272a] border-[#e4e4e7]">
+            <div className="flex flex-col gap-2 pt-2 border-t border-border">
               <div className="flex flex-wrap gap-2">
                 {materials.map((mat, idx) => {
                   const usesOcr = Boolean(mat.method && (mat.method.includes('ocr') || mat.method.includes('vision') || mat.method.includes('scanned')));
@@ -438,28 +438,28 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                   return (
                     <div
                       key={idx}
-                      className="flex items-center gap-1.5 px-2.5 py-1 text-xs bg-surface-2 dark:bg-[#18181b] bg-[#f4f4f5] border border-border dark:border-[#27272a] border-[#d4d4d8] text-text-1"
+                      className="flex items-center gap-1.5 px-2.5 py-1 text-xs bg-surface-2 border border-border text-text-1"
                       title={metadataTitle || undefined}
                     >
-                      <FileText className="size-3 text-text-2 dark:text-zinc-400 text-zinc-600" />
+                      <FileText className="size-3 text-text-2" />
                       <span className="truncate max-w-[180px]">{mat.name}</span>
                       {usesOcr && (
-                        <span className="font-mono text-[10px] text-text-2 dark:text-zinc-300 text-zinc-600">
+                        <span className="font-mono text-[10px] text-text-2">
                           [OCR{mat.pages && mat.pages > 1 ? ` · ${mat.pages}p` : ''}]
                         </span>
                       )}
                       {usesOcr && typeof mat.confidence === 'number' && (
-                        <span className="font-mono text-[10px] text-text-3 dark:text-zinc-400 text-zinc-500">
+                        <span className="font-mono text-[10px] text-text-3">
                           {Math.round(mat.confidence * 100)}%
                         </span>
                       )}
                       {mat.warnings && mat.warnings.length > 0 && (
-                        <span className="font-mono text-[10px] text-text-3 dark:text-zinc-400 text-zinc-500">[WARNING]</span>
+                        <span className="font-mono text-[10px] text-text-3">[WARNING]</span>
                       )}
                       <button
                         type="button"
                         onClick={() => handleRemoveMaterial(idx)}
-                        className="text-text-3 dark:text-zinc-400 text-zinc-500 hover:text-text-1 dark:hover:text-white hover:text-black ml-1"
+                        className="text-text-3 hover:text-text-1 ml-1"
                         title="Remove file"
                       >
                         <X className="size-3" />
@@ -469,7 +469,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                 })}
               </div>
               {isTopicOutlineText(materials.map(m => m.content).join('\n\n')) && (
-                <div className="flex items-start gap-1.5 text-[11px] text-text-3 dark:text-zinc-400 text-zinc-600">
+                <div className="flex items-start gap-1.5 text-[11px] text-text-3">
                   <Info className="size-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
                     [INFO] Topic outline detected. Soma will generate conceptual exam questions scoped to these headings. Attach full notes for passage-specific questions.
@@ -480,7 +480,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
           )}
 
           {/* Prompt Action Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border dark:border-[#27272a] border-[#e4e4e7] text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border text-xs">
             {/* Left Controls: File Upload & Config toggle */}
             <div className="flex items-center gap-2">
               <input
@@ -501,7 +501,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isExtracting}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-surface-2 dark:bg-[#18181b] bg-[#f4f4f5] hover:bg-surface-3 dark:hover:bg-[#27272a] hover:bg-[#e4e4e7] text-text-2 dark:text-zinc-300 text-zinc-700 hover:text-text-1 dark:hover:text-white hover:text-black border border-border dark:border-[#27272a] border-[#d4d4d8] transition-colors font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-surface-2 hover:bg-surface-3 text-text-2 hover:text-text-1 border border-border transition-colors font-medium disabled:opacity-50 disabled:cursor-not-allowed"
                 title={isExtracting ? 'Extracting text from the selected file' : 'Attach study files (PDF, DOCX, TXT, MD, Images)'}
               >
                 {isExtracting ? <LoaderCircle className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
@@ -513,8 +513,8 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                 onClick={() => setShowConfig(v => !v)}
                 className={`flex items-center gap-1.5 px-2.5 py-1.5 border transition-colors font-medium ${
                   showConfig
-                    ? 'bg-white dark:bg-white bg-black text-black dark:text-black text-white border-white dark:border-white border-black font-semibold'
-                    : 'bg-surface-2 dark:bg-[#18181b] bg-[#f4f4f5] hover:bg-surface-3 dark:hover:bg-[#27272a] hover:bg-[#e4e4e7] text-text-2 dark:text-zinc-300 text-zinc-700 hover:text-text-1 dark:hover:text-white hover:text-black border-border dark:border-[#27272a] border-[#d4d4d8]'
+                    ? 'bg-primary text-primary-foreground border-primary font-semibold'
+                    : 'bg-surface-2 hover:bg-surface-3 text-text-2 hover:text-text-1 border-border'
                 }`}
               >
                 <SlidersHorizontal className="size-3.5" />
@@ -524,7 +524,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
             </div>
 
             {isExtracting && (
-              <div className="w-full flex items-center gap-2 text-[11px] font-mono text-text-3 dark:text-zinc-400 text-zinc-500" role="status" aria-live="polite">
+              <div className="w-full flex items-center gap-2 text-[11px] font-mono text-text-3" role="status" aria-live="polite">
                 <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
                 <span>Extracting {extractingFileName || 'file'}...</span>
               </div>
@@ -534,7 +534,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
             <div className="flex items-center gap-3">
               {dailyQuota && (
                 <div
-                  className="hidden md:flex items-center gap-1.5 px-2 py-1 text-[11px] font-mono border border-border dark:border-[#27272a] border-[#d4d4d8] text-text-2 dark:text-zinc-300 text-zinc-700"
+                  className="hidden md:flex items-center gap-1.5 px-2 py-1 text-[11px] font-mono border border-border text-text-2"
                   title={
                     dailyQuota.isUnlimited
                       ? 'Unlimited daily exams enabled for this account'
@@ -549,7 +549,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                 </div>
               )}
 
-              <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-mono text-text-3 dark:text-zinc-400 text-zinc-500">
+              <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-mono text-text-3">
                 <Clock className="size-3" />
                 <span>{config.numQuestions} Qs · {formattedDuration}</span>
               </div>
@@ -557,7 +557,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
               <button
                 type="submit"
                 disabled={isExtracting || Boolean(dailyQuota && !dailyQuota.isUnlimited && dailyQuota.remaining === 0)}
-                className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-white bg-black text-black dark:text-black text-white text-xs sm:text-sm font-semibold hover:bg-zinc-200 dark:hover:bg-zinc-200 hover:bg-zinc-800 active:scale-[0.98] transition-all shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
+                className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground text-xs sm:text-sm font-semibold hover:bg-primary/90 active:scale-[0.98] transition-all shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <span>Launch Exam</span>
                 <ArrowUp className="size-3.5" />
@@ -568,16 +568,16 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
 
         {/* Detailed Configuration Accordion */}
         {showConfig && (
-          <div className="mt-4 pt-4 border-t border-border dark:border-[#27272a] border-[#e4e4e7] grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 text-xs">
+          <div className="mt-4 pt-4 border-t border-border grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 text-xs">
             {/* Exam Format */}
             <div className="flex flex-col gap-1.5">
-              <label className="text-text-3 dark:text-zinc-400 text-zinc-500 uppercase tracking-wider font-mono text-[10px]">
+              <label className="text-text-3 uppercase tracking-wider font-mono text-[10px]">
                 Exam Format
               </label>
               <select
                 value={config.type}
                 onChange={(e) => setConfig(prev => ({ ...prev, type: e.target.value as ExamType }))}
-                className="bg-surface-2 dark:bg-[#18181b] bg-[#f4f4f5] border border-border dark:border-[#27272a] border-[#d4d4d8] text-text-1 dark:text-white text-black p-2 focus:outline-none focus:border-white dark:focus:border-white focus:border-black"
+                className="bg-surface-2 border border-border text-text-1 p-2 focus:outline-none focus:border-foreground"
               >
                 <option value={ExamType.OBJECTIVE}>Multiple Choice</option>
                 <option value={ExamType.SHORT_ANSWER}>Short Answer</option>
@@ -587,13 +587,13 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
 
             {/* Difficulty */}
             <div className="flex flex-col gap-1.5">
-              <label className="text-text-3 dark:text-zinc-400 text-zinc-500 uppercase tracking-wider font-mono text-[10px]">
+              <label className="text-text-3 uppercase tracking-wider font-mono text-[10px]">
                 Difficulty
               </label>
               <select
                 value={config.difficulty}
                 onChange={(e) => setConfig(prev => ({ ...prev, difficulty: e.target.value as Difficulty }))}
-                className="bg-surface-2 dark:bg-[#18181b] bg-[#f4f4f5] border border-border dark:border-[#27272a] border-[#d4d4d8] text-text-1 dark:text-white text-black p-2 focus:outline-none focus:border-white dark:focus:border-white focus:border-black"
+                className="bg-surface-2 border border-border text-text-1 p-2 focus:outline-none focus:border-foreground"
               >
                 <option value={Difficulty.BEGINNER}>Beginner</option>
                 <option value={Difficulty.INTERMEDIATE}>Intermediate</option>
@@ -603,13 +603,13 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
 
             {/* Question Count */}
             <div className="flex flex-col gap-1.5">
-              <label className="text-text-3 dark:text-zinc-400 text-zinc-500 uppercase tracking-wider font-mono text-[10px]">
+              <label className="text-text-3 uppercase tracking-wider font-mono text-[10px]">
                 Questions Count
               </label>
               <select
                 value={config.numQuestions}
                 onChange={(e) => setConfig(prev => ({ ...prev, numQuestions: parseInt(e.target.value, 10) }))}
-                className="bg-surface-2 dark:bg-[#18181b] bg-[#f4f4f5] border border-border dark:border-[#27272a] border-[#d4d4d8] text-text-1 dark:text-white text-black p-2 focus:outline-none focus:border-white dark:focus:border-white focus:border-black"
+                className="bg-surface-2 border border-border text-text-1 p-2 focus:outline-none focus:border-foreground"
               >
                 <option value={5}>5 Questions</option>
                 <option value={10}>10 Questions</option>
@@ -620,13 +620,13 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
 
             {/* Time Intensity */}
             <div className="flex flex-col gap-1.5">
-              <label className="text-text-3 dark:text-zinc-400 text-zinc-500 uppercase tracking-wider font-mono text-[10px]">
+              <label className="text-text-3 uppercase tracking-wider font-mono text-[10px]">
                 Pacing Intensity
               </label>
               <select
                 value={config.intensity}
                 onChange={(e) => setConfig(prev => ({ ...prev, intensity: e.target.value as TimeIntensity }))}
-                className="bg-surface-2 dark:bg-[#18181b] bg-[#f4f4f5] border border-border dark:border-[#27272a] border-[#d4d4d8] text-text-1 dark:text-white text-black p-2 focus:outline-none focus:border-white dark:focus:border-white focus:border-black"
+                className="bg-surface-2 border border-border text-text-1 p-2 focus:outline-none focus:border-foreground"
               >
                 <option value={TimeIntensity.RELAXED}>Relaxed (3 min/q)</option>
                 <option value={TimeIntensity.MODERATE}>Standard (1.5 min/q)</option>

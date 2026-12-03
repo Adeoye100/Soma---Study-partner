@@ -86,7 +86,7 @@ export const Page5FocusRoom: React.FC = () => {
             type="button"
             onClick={() => handleSwitchMode('focus')}
             className={`px-3 py-1 font-medium transition-all ${
-              mode === 'focus' ? 'bg-white text-black font-semibold' : 'text-text-2 hover:text-text-1'
+              mode === 'focus' ? 'bg-primary text-primary-foreground font-semibold' : 'text-text-2 hover:text-text-1'
             }`}
           >
             Deep Focus (25m)
@@ -95,7 +95,7 @@ export const Page5FocusRoom: React.FC = () => {
             type="button"
             onClick={() => handleSwitchMode('break')}
             className={`px-3 py-1 font-medium transition-all ${
-              mode === 'break' ? 'bg-white text-black font-semibold' : 'text-text-2 hover:text-text-1'
+              mode === 'break' ? 'bg-primary text-primary-foreground font-semibold' : 'text-text-2 hover:text-text-1'
             }`}
           >
             Restorative Break (5m)
@@ -112,7 +112,7 @@ export const Page5FocusRoom: React.FC = () => {
               cx="50"
               cy="50"
               r="45"
-              stroke="#27272a"
+              stroke="var(--color-border)"
               strokeWidth="3"
               fill="none"
             />
@@ -120,7 +120,7 @@ export const Page5FocusRoom: React.FC = () => {
               cx="50"
               cy="50"
               r="45"
-              stroke="#ffffff"
+              stroke="var(--color-text-1)"
               strokeWidth="3"
               fill="none"
               strokeDasharray={283}
@@ -145,9 +145,9 @@ export const Page5FocusRoom: React.FC = () => {
           <button
             type="button"
             onClick={handleToggleTimer}
-            className="flex items-center gap-2 px-6 py-2.5 bg-white text-black font-semibold text-sm hover:bg-zinc-200 active:scale-[0.98] transition-all shadow-sm"
+            className="flex items-center gap-2 px-6 py-2.5 bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 active:scale-[0.98] transition-all shadow-sm"
           >
-            {isActive ? <Pause className="size-4" /> : <Play className="size-4 fill-black" />}
+            {isActive ? <Pause className="size-4" /> : <Play className="size-4 fill-current" />}
             <span>{isActive ? 'Pause' : 'Start Focus'}</span>
           </button>
 
@@ -177,7 +177,7 @@ export const Page5FocusRoom: React.FC = () => {
       {/* Ambient Soundscapes Bar */}
       <div className="w-full p-4 bg-surface-1 border border-border flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
         <div className="flex items-center gap-2 text-text-2">
-          <Headphones className="size-4 text-white" />
+          <Headphones className="size-4 text-text-1" />
           <span className="font-mono uppercase text-[11px] text-text-3">Ambient Soundscape</span>
         </div>
 
@@ -192,7 +192,7 @@ export const Page5FocusRoom: React.FC = () => {
               }}
               className={`px-3 py-1 transition-all ${
                 activeSoundscape === sound && soundEnabled
-                  ? 'bg-white text-black font-semibold'
+                  ? 'bg-primary text-primary-foreground font-semibold'
                   : 'bg-surface-2 text-text-2 border border-border hover:border-white/40'
               }`}
             >
@@ -207,7 +207,7 @@ export const Page5FocusRoom: React.FC = () => {
             title={soundEnabled ? 'Mute' : 'Unmute'}
             aria-label={soundEnabled ? 'Mute' : 'Unmute'}
           >
-            {soundEnabled ? <Volume2 className="size-3.5 text-white" /> : <VolumeX className="size-3.5" />}
+            {soundEnabled ? <Volume2 className="size-3.5 text-text-1" /> : <VolumeX className="size-3.5" />}
           </button>
         </div>
       </div>

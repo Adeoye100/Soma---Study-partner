@@ -181,9 +181,9 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
 
   // Mastery Distribution Data for Donut Chart
   const masteryData = [
-    { name: 'Mastered (>80%)', value: 58, color: '#ffffff' },
-    { name: 'Proficient (60-80%)', value: 28, color: '#a1a1aa' },
-    { name: 'Developing (<60%)', value: 14, color: '#3f3f46' },
+    { name: 'Mastered (>80%)', value: 58, color: 'var(--color-text-1)' },
+    { name: 'Proficient (60-80%)', value: 28, color: 'var(--color-text-2)' },
+    { name: 'Developing (<60%)', value: 14, color: 'var(--color-surface-3)' },
   ];
 
   // 52-week Authentic GitHub Heatmap Generation (Mirroring 2026-11-21_23-08.png)
@@ -325,8 +325,8 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
 
         {/* Streak Counter Pill */}
         <div className="flex items-center gap-3 px-4 py-2 bg-surface-2 border border-border">
-          <div className="size-8 rounded-none bg-white text-black flex items-center justify-center font-bold">
-            <Flame className="size-4 text-black" />
+          <div className="size-8 rounded-none bg-primary text-primary-foreground flex items-center justify-center font-bold">
+            <Flame className="size-4 text-primary-foreground" />
           </div>
           <div className="flex flex-col">
             <span className="text-sm font-semibold text-text-1">
@@ -347,7 +347,7 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
             {stats.averageScore}%
           </span>
           <span className="text-[10px] text-text-2 flex items-center gap-1">
-            <TrendingUp className="size-3 text-white" /> +5.4% improvement
+            <TrendingUp className="size-3 text-text-1" /> +5.4% improvement
           </span>
         </div>
 
@@ -485,7 +485,7 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
                 onClick={() => setSelectedYear('2024')}
                 className={`px-2 py-0.5 font-mono text-[11px] transition-colors ${
                   selectedYear === '2024'
-                    ? 'bg-white text-black font-semibold'
+                    ? 'bg-primary text-primary-foreground font-semibold'
                     : 'text-text-2 hover:text-text-1 hover:bg-surface-2'
                 }`}
               >
@@ -496,7 +496,7 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
                 onClick={() => setSelectedYear('2023')}
                 className={`px-2 py-0.5 font-mono text-[11px] transition-colors ${
                   selectedYear === '2023'
-                    ? 'bg-white text-black font-semibold'
+                    ? 'bg-primary text-primary-foreground font-semibold'
                     : 'text-text-2 hover:text-text-1 hover:bg-surface-2'
                 }`}
               >
@@ -528,7 +528,7 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
 
             <div className="flex items-start gap-3 p-2.5 bg-surface-2/40 border border-border/60">
               <div className="p-1.5 bg-surface-3 text-text-1 shrink-0">
-                <CheckCircle2 className="size-3.5 text-white" />
+                <CheckCircle2 className="size-3.5 text-text-1" />
               </div>
               <div className="flex flex-col gap-0.5 text-xs flex-1">
                 <span className="text-text-1 font-medium">
@@ -538,7 +538,7 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
                   Synthesized from 4 attached reference materials · Nov 12 - Nov 16
                 </span>
               </div>
-              <span className="text-[10px] font-mono text-white px-1.5 py-0.5 bg-white/10 border border-white/20">
+              <span className="text-[10px] font-mono text-text-1 px-1.5 py-0.5 bg-surface-2 border border-border">
                 [Mastered]
               </span>
             </div>
@@ -560,11 +560,11 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
               </p>
             </div>
             <div className="flex items-center gap-3 text-xs font-mono">
-              <span className="flex items-center gap-1.5 text-white">
-                <span className="size-2 bg-white" /> Accuracy (%)
-              </span>
-              <span className="flex items-center gap-1.5 text-zinc-400">
-                <span className="size-2 bg-zinc-400" /> Think Time (s)
+                <span className="flex items-center gap-1.5 text-text-1">
+                  <span className="size-2 bg-text-1" /> Accuracy (%)
+                </span>
+                <span className="flex items-center gap-1.5 text-text-2">
+                  <span className="size-2 bg-text-2" /> Think Time (s)
               </span>
             </div>
           </div>
@@ -572,10 +572,10 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
           <div className="h-64 w-full pt-2">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={trendData}>
-                <XAxis dataKey="session" stroke="#71717a" fontSize={11} tickLine={false} />
+                <XAxis dataKey="session" stroke="var(--color-text-2)" fontSize={11} tickLine={false} />
                 <YAxis
                   yAxisId="left"
-                  stroke="#71717a"
+                  stroke="var(--color-text-2)"
                   fontSize={11}
                   domain={[40, 100]}
                   tickLine={false}
@@ -583,37 +583,37 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
                 <YAxis
                   yAxisId="right"
                   orientation="right"
-                  stroke="#71717a"
+                  stroke="var(--color-text-2)"
                   fontSize={11}
                   domain={[20, 80]}
                   tickLine={false}
                 />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#121215',
-                    borderColor: '#27272a',
+                    backgroundColor: 'var(--color-surface-1)',
+                    borderColor: 'var(--color-border)',
                     borderRadius: '0px',
                     fontSize: '12px',
-                    color: '#f4f4f5',
+                    color: 'var(--color-text-1)',
                   }}
                 />
                 <Line
                   yAxisId="left"
                   type="monotone"
                   dataKey="accuracy"
-                  stroke="#ffffff"
+                  stroke="var(--color-text-1)"
                   strokeWidth={2}
-                  dot={{ r: 3, fill: '#ffffff' }}
+                  dot={{ r: 3, fill: 'var(--color-text-1)' }}
                   name="Accuracy (%)"
                 />
                 <Line
                   yAxisId="right"
                   type="monotone"
                   dataKey="thinkTime"
-                  stroke="#71717a"
+                  stroke="var(--color-text-2)"
                   strokeWidth={2}
                   strokeDasharray="4 4"
-                  dot={{ r: 3, fill: '#71717a' }}
+                  dot={{ r: 3, fill: 'var(--color-text-2)' }}
                   name="Think Time (s)"
                 />
               </LineChart>
@@ -648,11 +648,11 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
                 </Pie>
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#121215',
-                    borderColor: '#27272a',
+                    backgroundColor: 'var(--color-surface-1)',
+                    borderColor: 'var(--color-border)',
                     borderRadius: '0px',
                     fontSize: '12px',
-                    color: '#f4f4f5',
+                    color: 'var(--color-text-1)',
                   }}
                 />
               </PieChart>
@@ -711,7 +711,7 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
                   key={idx}
                   points={ringPoints}
                   fill="none"
-                  stroke="#27272a"
+                  stroke="var(--color-border)"
                   strokeWidth="1"
                   strokeDasharray={idx === 4 ? 'none' : '2 2'}
                 />
@@ -725,7 +725,7 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
                   y1={spoke.y1}
                   x2={spoke.x2}
                   y2={spoke.y2}
-                  stroke="#3f3f46"
+                  stroke="var(--color-surface-3)"
                   strokeWidth="1"
                 />
               ))}
@@ -780,7 +780,7 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
                     <text
                       x={pos.x}
                       y={pos.y - 6}
-                      fill={isSelected ? '#ffffff' : '#e4e4e7'}
+                      fill={isSelected ? 'var(--color-text-1)' : 'var(--color-text-2)'}
                       fontSize="11"
                       fontFamily="sans-serif"
                       fontWeight={isSelected ? '600' : '500'}
@@ -796,7 +796,7 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
                       textAnchor={pos.textAnchor}
                     >
                       <tspan fill="#38bdf8" fontWeight="600">{pos.attr.current}</tspan>
-                      <tspan fill="#71717a"> / </tspan>
+                      <tspan fill="var(--color-text-2)"> / </tspan>
                       <tspan fill="#34d399">{pos.attr.benchmark}</tspan>
                     </text>
                   </g>
@@ -845,18 +845,18 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
           <div className="h-64 w-full pt-2">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={topicData} layout="vertical" margin={{ left: 20 }}>
-                <XAxis type="number" stroke="#71717a" domain={[0, 100]} fontSize={11} tickLine={false} />
-                <YAxis dataKey="subject" type="category" stroke="#a1a1aa" fontSize={11} tickLine={false} width={120} />
+                <XAxis type="number" stroke="var(--color-text-2)" domain={[0, 100]} fontSize={11} tickLine={false} />
+                <YAxis dataKey="subject" type="category" stroke="var(--color-text-2)" fontSize={11} tickLine={false} width={120} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#121215',
-                    borderColor: '#27272a',
+                    backgroundColor: 'var(--color-surface-1)',
+                    borderColor: 'var(--color-border)',
                     borderRadius: '0px',
                     fontSize: '12px',
-                    color: '#f4f4f5',
+                    color: 'var(--color-text-1)',
                   }}
                 />
-                <Bar dataKey="accuracy" fill="#ffffff" radius={0} barSize={14} name="Accuracy (%)" />
+                <Bar dataKey="accuracy" fill="var(--color-text-1)" radius={0} barSize={14} name="Accuracy (%)" />
               </BarChart>
             </ResponsiveContainer>
           </div>

@@ -8,16 +8,16 @@ interface InfoModalProps {
 
 const FAQContent: React.FC = () => (
   <div className="space-y-6">
-    <h3 className="text-xl font-bold text-slate-800 dark:text-slate-100 transition-colors duration-300">Frequently Asked Questions</h3>
+    <h3 className="text-xl font-bold text-foreground transition-colors duration-300">Frequently Asked Questions</h3>
 
     <div>
-      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">1. What is Somma – Study Partner?</h4>
-      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">Somma is an AI-powered study companion built to enhance learning, revision, and academic productivity. It helps students organize study materials, generate practice quizzes and exams from notes, and track mastery through interactive assessments.</p>
+      <h4 className="font-semibold text-foreground transition-colors duration-300">1. What is Somma – Study Partner?</h4>
+      <p className="mt-1 text-muted-foreground transition-colors duration-300">Somma is an AI-powered study companion built to enhance learning, revision, and academic productivity. It helps students organize study materials, generate practice quizzes and exams from notes, and track mastery through interactive assessments.</p>
     </div>
 
     <div>
-      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">2. Who developed Somma?</h4>
-      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">Somma – Study Partner was created and developed by <strong className="font-semibold text-slate-800 dark:text-slate-100">Adeoye Opeyemi</strong>, dedicated to building technology that promotes education and student learning.</p>
+      <h4 className="font-semibold text-foreground transition-colors duration-300">2. Who developed Somma?</h4>
+      <p className="mt-1 text-muted-foreground transition-colors duration-300">Somma – Study Partner was created and developed by <strong className="font-semibold text-foreground">Adeoye Opeyemi</strong>, dedicated to building technology that promotes education and student learning.</p>
       <div className="flex flex-wrap items-center gap-4 mt-2">
         <a href="mailto:adeoyeopeyemi951@gmail.com" className="flex items-center gap-2 text-sm text-primary hover:underline transition-colors duration-200">
           <Mail className="h-4 w-4" /> adeoyeopeyemi951@gmail.com

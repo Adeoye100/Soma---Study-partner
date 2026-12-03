@@ -143,7 +143,7 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
             onClick={() => setActiveTab('exams')}
             className={`px-3 py-1.5 text-xs font-medium transition-all ${
               activeTab === 'exams'
-                ? 'bg-white text-black font-semibold shadow-sm'
+                ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                 : 'text-text-2 hover:text-text-1'
             }`}
           >
@@ -154,7 +154,7 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
             onClick={() => setActiveTab('files')}
             className={`px-3 py-1.5 text-xs font-medium transition-all ${
               activeTab === 'files'
-                ? 'bg-white text-black font-semibold shadow-sm'
+                ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                 : 'text-text-2 hover:text-text-1'
             }`}
           >
@@ -204,7 +204,7 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
               <button
                 type="button"
                 onClick={() => onStartNewExam()}
-                className="mt-2 px-4 py-2 bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-all"
+                className="mt-2 px-4 py-2 bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-all"
               >
                 Go to Studio
               </button>
@@ -230,7 +230,7 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
                       <span
                         className={`text-[10px] font-mono px-2 py-0.5 uppercase ${
                           isMastered
-                            ? 'bg-white text-black font-semibold'
+                            ? 'bg-primary text-primary-foreground font-semibold'
                             : 'bg-surface-2 text-text-2 border border-border'
                         }`}
                       >
@@ -328,7 +328,7 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
                   <button
                     type="button"
                     onClick={() => onStartNewExam(file.name.replace(/\.[^/.]+$/, ''), file.fullContent)}
-                    className="flex items-center gap-1.5 px-3 py-2 bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-all"
+                    className="flex items-center gap-1.5 px-3 py-2 bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-all"
                     title="Generate personalized exam from this file"
                   >
                     <Sparkles className="size-3.5" />

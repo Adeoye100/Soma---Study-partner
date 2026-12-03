@@ -92,7 +92,7 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish }) 
 
   return (
     <div className="max-w-4xl mx-auto px-3 sm:px-4 md:px-6 animate-fade-in">
-        <ShaderBackground><div className="p-4 sm:p-6 md:p-8">
+        <ShaderBackground><div className="p-4 sm:p-6 md:p-8 text-card-foreground">
             {/* Header */}
             <div className="flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-center mb-6 border-b border-border pb-4 transition-colors duration-200">
                 <h2 className="text-lg sm:text-xl font-bold text-primary transition-colors duration-200">
@@ -117,9 +117,9 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish }) 
             <div className="space-y-3 sm:space-y-4">
               {config.type === ExamType.OBJECTIVE && currentQuestion.options && (
                   currentQuestion.options.map((option, index) => (
-                      <label key={index} className="flex items-start sm:items-center p-3 sm:p-4 rounded-lg border border-border cursor-pointer hover:bg-muted/50 has-[:checked]:bg-primary/10 has-[:checked]:border-primary transition-colors duration-200">
+                      <label key={index} className="flex items-start sm:items-center p-3 sm:p-4 rounded-lg border border-border bg-card text-card-foreground cursor-pointer hover:bg-muted/50 has-[:checked]:bg-primary/10 has-[:checked]:border-primary transition-colors duration-200">
                           <input type="radio" name={`q_${currentQuestionIndex}`} value={option} checked={userAnswers[currentQuestionIndex] === option} onChange={(e) => handleAnswerChange(e.target.value)} className="h-4 w-4 flex-shrink-0 text-primary border-input focus:ring-ring mt-1 transition-colors duration-200" />
-                          <span className="ml-3 text-sm sm:text-base text-foreground transition-colors duration-200">{option}</span>
+                          <span className="ml-3 text-sm sm:text-base text-card-foreground transition-colors duration-200">{option}</span>
                       </label>
                   ))
               )}

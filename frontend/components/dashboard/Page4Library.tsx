@@ -88,7 +88,7 @@ export const Page4Library: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 text-xs font-mono text-text-2 bg-surface-2 px-3 py-1.5 border border-border">
-          <BrainCircuit className="size-4 text-white" />
+          <BrainCircuit className="size-4 text-text-1" />
           <span>{filteredCards.length} Concept Cards</span>
         </div>
       </div>
@@ -104,7 +104,7 @@ export const Page4Library: React.FC = () => {
               onClick={() => setSelectedCategory(cat)}
               className={`px-3 py-1.5 text-xs transition-all ${
                 selectedCategory === cat
-                  ? 'bg-white text-black font-semibold'
+                  ? 'bg-primary text-primary-foreground font-semibold'
                   : 'bg-surface-1 text-text-2 border border-border hover:border-white/40'
               }`}
             >
@@ -161,7 +161,7 @@ export const Page4Library: React.FC = () => {
 
               <div className="flex items-center justify-between text-[11px] font-mono text-text-3 pt-3 border-t border-border/50">
                 <span>Difficulty: {card.difficulty}</span>
-                <span className="text-text-2 group-hover:text-white transition-colors">
+                <span className="text-text-2 group-hover:text-text-1 transition-colors">
                   {isFlipped ? 'Click to show prompt' : 'Click to reveal answer'}
                 </span>
               </div>

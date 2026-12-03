@@ -424,10 +424,18 @@
   }
   html {
     scroll-behavior: smooth;
+    background: hsl(var(--background));
+    color-scheme: dark;
+  }
+  html.light,
+  html[data-theme="light"] {
+    color-scheme: light;
   }
   body {
     @apply bg-base text-text-1 font-sans antialiased;
     font-family: 'Poppins', system-ui, -apple-system, sans-serif;
+    min-width: 320px;
+    min-height: 100vh;
   }
   h1, h2, h3, h4, h5, h6,
   .font-heading,
@@ -672,4 +680,3 @@ textarea[placeholder*="List specific topics"]::placeholder {
   color: #71717a !important;
   opacity: 1 !important;
 }
-

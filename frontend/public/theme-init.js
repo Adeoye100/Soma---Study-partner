@@ -10,9 +10,13 @@
     document.documentElement.classList.toggle('dark', dark);
     document.documentElement.classList.toggle('light', !dark);
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+    var themeColor = document.querySelector('meta[name="theme-color"]');
+    if (themeColor) themeColor.setAttribute('content', dark ? '#09090b' : '#fafafa');
   } catch (_) {
     // If localStorage is blocked, default to dark (the app's original default)
     document.documentElement.classList.add('dark');
     document.documentElement.style.colorScheme = 'dark';
+    var fallbackThemeColor = document.querySelector('meta[name="theme-color"]');
+    if (fallbackThemeColor) fallbackThemeColor.setAttribute('content', '#09090b');
   }
 })();

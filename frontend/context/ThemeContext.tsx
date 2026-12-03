@@ -33,6 +33,8 @@ function applyTheme(resolved: 'dark' | 'light') {
   root.classList.toggle('dark', resolved === 'dark');
   root.classList.toggle('light', resolved === 'light');
   root.style.colorScheme = resolved;
+  const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  themeColor?.setAttribute('content', resolved === 'dark' ? '#09090b' : '#fafafa');
 }
 
 interface ThemeProviderProps {

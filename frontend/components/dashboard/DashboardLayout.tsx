@@ -57,7 +57,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-base text-text-1 selection:bg-white/20 selection:text-white">
+    <div className="flex h-screen w-screen overflow-hidden bg-base text-text-1 selection:bg-text-1/20 selection:text-text-1">
       {/* Desktop Collapsible Sidebar (Borrowing UI-sample.png context) */}
       <div className="hidden md:flex h-full shrink-0 z-20">
         <Sidebar
