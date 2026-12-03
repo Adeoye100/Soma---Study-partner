@@ -47,7 +47,21 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
   }, [examHistory]);
 
   const handleExamFinish = useCallback((result: ExamResult) => {
-    setCurrentResult(result);
+    const maxScore = result.evaluations.length * 10;
+    const totalScore = result.evaluations.reduce((sum, e) => sum + (e.score || 0), 0);
+    const computedScore = typeof result.score === 'number'
+      ? result.score
+      : (maxScore > 0 ? Math.round((totalScore / maxScore) * 100) : 0);
+
+    const completedResult: ExamResult = {
+      ...result,
+      score: computedScore,
+      totalQuestions: result.totalQuestions ?? result.questions.length,
+      date: result.date || new Date().toISOString(),
+    };
+
+    setCurrentResult(completedResult);
+    setExamHistory(prev => [completedResult, ...prev.slice(0, 49)]);
     setAppState('results');
   }, []);
 
@@ -57,8 +71,12 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
   };
 
   const handleRestart = useCallback((finalResult: ExamResult) => {
-    const resultWithDate = { ...finalResult, date: new Date().toISOString() };
-    setExamHistory(prev => [resultWithDate, ...prev.slice(0, 9)]); // Keep last 10 exams
+    setExamHistory(prev => {
+      const alreadyRecorded = finalResult.date && prev.some(item => item.date === finalResult.date);
+      if (alreadyRecorded) return prev;
+      const resultWithDate = { ...finalResult, date: finalResult.date || new Date().toISOString() };
+      return [resultWithDate, ...prev.slice(0, 49)];
+    });
 
     setQuestions([]);
     setExamConfig(null);

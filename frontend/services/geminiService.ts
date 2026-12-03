@@ -13,6 +13,44 @@ export interface DailyExamQuota {
   resetsAt: string;
 }
 
+export interface BackendExamHistoryItem {
+  id: string;
+  examId: string;
+  title: string;
+  subject: string;
+  type?: string;
+  difficulty?: string;
+  score: number;
+  percentage: number;
+  passed: boolean;
+  timeTaken: number;
+  correctAnswers: number;
+  totalQuestions: number;
+  dateTaken: string;
+  evaluations?: Array<{
+    score: number;
+    isCorrect: boolean;
+    topic: string;
+    feedback: string;
+  }>;
+}
+
+export const getExamHistory = async (limit = 50): Promise<BackendExamHistoryItem[]> => {
+  try {
+    const token = await getAuthToken();
+    if (!token) return [];
+    const response = await fetch(`/api/exam/history?limit=${encodeURIComponent(String(limit))}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) return [];
+    const data = await response.json();
+    return Array.isArray(data?.exams) ? data.exams : [];
+  } catch {
+    return [];
+  }
+};
+
 export const getDailyExamQuota = async (): Promise<DailyExamQuota | null> => {
   try {
     const token = await getAuthToken();
@@ -148,7 +186,8 @@ export const evaluateAnswer = async (question: Question, userAnswer: string): Pr
  */
 export const evaluateExam = async (
   questions: Question[],
-  userAnswers: string[]
+  userAnswers: string[],
+  timeTaken?: number
 ): Promise<Evaluation[]> => {
   const token = await getAuthToken();
 
@@ -182,7 +221,8 @@ export const evaluateExam = async (
     body: JSON.stringify({
       examId: questions[0]?.examId || 'local-eval',
       answers: answersMap,
-      questions: questionsPayload
+      questions: questionsPayload,
+      ...(typeof timeTaken === 'number' && Number.isFinite(timeTaken) ? { timeTaken: Math.max(0, Math.round(timeTaken)) } : {})
     })
   });
 

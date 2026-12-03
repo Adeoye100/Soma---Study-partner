@@ -30,8 +30,22 @@ export const Page5FocusRoom: React.FC = () => {
       }, 1000);
     } else if (timeLeft === 0) {
       setIsActive(false);
-      // Auto toggle mode
+      // Persist completed focus session for real analytics tracking
       if (mode === 'focus') {
+        try {
+          const saved = localStorage.getItem('soma_focus_sessions');
+          const list = saved ? JSON.parse(saved) : [];
+          const entry = {
+            id: `focus_${Date.now()}`,
+            completedAt: new Date().toISOString(),
+            durationSeconds: 25 * 60,
+            mode: 'focus',
+            goal: sessionGoal.trim() || undefined,
+          };
+          localStorage.setItem('soma_focus_sessions', JSON.stringify([entry, ...(Array.isArray(list) ? list : []).slice(0, 99)]));
+        } catch {
+          // ignore storage quota errors
+        }
         setMode('break');
         setTimeLeft(5 * 60);
       } else {

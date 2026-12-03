@@ -240,4 +240,67 @@ describe('Exam Routes (Clerk RS256 Authentication)', () => {
       }
     }
   });
+
+  it('persists evaluated exams into GET /api/exam/history with timeTaken and topic evaluations', async () => {
+    const token = signClerkToken('user_analytics_history', 'adeptswe@gmail.com');
+
+    const genRes = await request(app)
+      .post('/api/exam/generate')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        title: 'InnoDB Deep Dive',
+        topics: 'MySQL',
+        subject: 'MySQL',
+        type: 'OBJECTIVE',
+        difficulty: 'medium',
+        numQuestions: 1,
+        timeLimit: 10,
+        materials: [
+          {
+            content: 'InnoDB supports ACID transactions and foreign key constraints in MySQL.',
+            mimeType: 'application/pdf',
+            filename: 'mysql_innodb.pdf',
+          },
+        ],
+      });
+
+    expect(genRes.status).toBe(201);
+    const examId = genRes.body.exam.id;
+    const question = genRes.body.questions[0];
+
+    const evalRes = await request(app)
+      .post('/api/exam/evaluate')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        examId,
+        timeTaken: 95,
+        answers: { [question.id]: 'InnoDB' },
+        questions: [
+          {
+            id: question.id,
+            question_text: question.question,
+            question_type: 'OBJECTIVE',
+            options: question.options,
+            topic: question.topic,
+            points: 10,
+          },
+        ],
+      });
+
+    expect(evalRes.status).toBe(200);
+    expect(evalRes.body.results[0].isCorrect).toBe(true);
+
+    const historyRes = await request(app)
+      .get('/api/exam/history')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(historyRes.status).toBe(200);
+    expect(historyRes.body.exams.length).toBeGreaterThanOrEqual(1);
+    const record = historyRes.body.exams.find((e: any) => e.examId === examId);
+    expect(record).toBeDefined();
+    expect(record.percentage).toBe(100);
+    expect(record.timeTaken).toBe(95);
+    expect(record.evaluations).toHaveLength(1);
+    expect(record.evaluations[0].topic).toBe('MySQL Storage Engines');
+  });
 });

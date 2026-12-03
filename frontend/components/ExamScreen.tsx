@@ -64,14 +64,13 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish }) 
 
   const handleSubmit = useCallback(async () => {
     setIsSubmitting(true);
+    const timeTaken = Math.max(0, totalTime - timeLeft);
     try {
-      const evaluations = await evaluateExam(questions, userAnswers.map(a => a || 'No answer provided.'));
-      const timeTaken = totalTime - timeLeft;
+      const evaluations = await evaluateExam(questions, userAnswers.map(a => a || 'No answer provided.'), timeTaken);
       onFinish({ questions, userAnswers, evaluations, timeTaken, config });
     } catch (error) {
       console.error('[ExamScreen] Evaluation failed:', error);
       // Fallback: finish with empty evaluations so the UI doesn't hang
-      const timeTaken = totalTime - timeLeft;
       const fallbackEvals = questions.map(q => ({ score: 0, feedback: 'Evaluation failed', isCorrect: false, topic: q.topic || 'General' }));
       onFinish({ questions, userAnswers, evaluations: fallbackEvals, timeTaken, config });
     }
@@ -117,17 +116,17 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish }) 
             <div className="space-y-3 sm:space-y-4">
               {config.type === ExamType.OBJECTIVE && currentQuestion.options && (
                   currentQuestion.options.map((option, index) => (
-                      <label key={index} className="flex items-start sm:items-center p-3 sm:p-4 rounded-lg border border-border bg-card text-card-foreground cursor-pointer hover:bg-muted/50 has-[:checked]:bg-primary/10 has-[:checked]:border-primary transition-colors duration-200">
-                          <input type="radio" name={`q_${currentQuestionIndex}`} value={option} checked={userAnswers[currentQuestionIndex] === option} onChange={(e) => handleAnswerChange(e.target.value)} className="h-4 w-4 flex-shrink-0 text-primary border-input focus:ring-ring mt-1 transition-colors duration-200" />
+                      <label key={index} className="flex items-start sm:items-center p-3 sm:p-4 rounded-lg border border-border bg-card text-card-foreground cursor-pointer hover:bg-muted/50 has-[:checked]:bg-accent has-[:checked]:border-primary has-[:checked]:ring-1 has-[:checked]:ring-primary transition-colors duration-200">
+                          <input type="radio" name={`q_${currentQuestionIndex}`} value={option} checked={userAnswers[currentQuestionIndex] === option} onChange={(e) => handleAnswerChange(e.target.value)} className="h-4 w-4 flex-shrink-0 accent-primary text-primary border-input focus:ring-ring mt-1 transition-colors duration-200" />
                           <span className="ml-3 text-sm sm:text-base text-card-foreground transition-colors duration-200">{option}</span>
                       </label>
                   ))
               )}
               {config.type === ExamType.SHORT_ANSWER && (
-                  <input type="text" value={userAnswers[currentQuestionIndex]} onChange={(e) => handleAnswerChange(e.target.value)} data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" spellCheck={false} placeholder="Your answer..." className="block w-full rounded-md border border-input bg-background py-2 px-3 text-sm sm:text-base text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-ring transition-colors duration-200"/>
+                  <input type="text" value={userAnswers[currentQuestionIndex]} onChange={(e) => handleAnswerChange(e.target.value)} data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" spellCheck={false} placeholder="Your answer..." className="block w-full rounded-md border border-input bg-background py-2 px-3 text-sm sm:text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-ring transition-colors duration-200"/>
               )}
                {config.type === ExamType.ESSAY && (
-                  <textarea rows={6} value={userAnswers[currentQuestionIndex]} onChange={(e) => handleAnswerChange(e.target.value)} data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" spellCheck={false} placeholder="Your essay..." className="block w-full rounded-md border border-input bg-background py-2 px-3 text-sm sm:text-base text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-ring transition-colors duration-200"/>
+                  <textarea rows={6} value={userAnswers[currentQuestionIndex]} onChange={(e) => handleAnswerChange(e.target.value)} data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" spellCheck={false} placeholder="Your essay..." className="block w-full rounded-md border border-input bg-background py-2 px-3 text-sm sm:text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-ring transition-colors duration-200"/>
               )}
             </div>
 

@@ -10,8 +10,16 @@ export default {
   ],
   theme: {
     extend: {
-      colors: {
+      backgroundColor: {
         base: "var(--color-base)",
+      },
+      borderColor: {
+        base: "var(--color-base)",
+      },
+      ringOffsetColor: {
+        base: "var(--color-base)",
+      },
+      colors: {
         "surface-1": "var(--color-surface-1)",
         "surface-2": "var(--color-surface-2)",
         "surface-3": "var(--color-surface-3)",

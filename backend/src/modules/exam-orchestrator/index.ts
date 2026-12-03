@@ -103,6 +103,7 @@ export interface EvaluateInput {
   userId: string;
   answers: Record<string, string>; // questionId → answer text
   questions: EvaluateQuestionInput[];
+  timeTaken?: number;
 }
 
 export interface EvaluateOutput {
@@ -286,12 +287,15 @@ export class ExamOrchestrator {
         const userAnswer = input.answers[q.id] ?? '';
         const storedQ = storedById.get(q.id);
         const qType = (q.question_type ?? q.type ?? storedQ?.question_type ?? 'OBJECTIVE').toUpperCase();
-        const correctAnswer = q.correct_answer ?? q.correctAnswer ?? storedQ?.correct_answer ?? '';
+        const correctAnswer = (q.correct_answer ?? q.correctAnswer ?? storedQ?.correct_answer ?? '').trim();
+        const explanation = (storedQ?.explanation ?? '').trim();
 
-        // Objective / True-False: direct comparison — no AI call
-        if (qType === 'OBJECTIVE' || qType === 'TRUE_FALSE') {
+        // Objective / True-False: direct comparison — no AI call when an answer key exists.
+        // If the answer key is missing (e.g., dev server restarted), fall through to AI evaluation
+        // rather than comparing against an empty string and returning a blank correction.
+        if ((qType === 'OBJECTIVE' || qType === 'TRUE_FALSE') && correctAnswer.length > 0) {
           const isCorrect =
-            userAnswer.trim().toLowerCase() === correctAnswer.trim().toLowerCase();
+            userAnswer.trim().toLowerCase() === correctAnswer.toLowerCase();
           return {
             questionId: q.id,
             isCorrect,
@@ -299,9 +303,9 @@ export class ExamOrchestrator {
             userAnswer,
             correctAnswer,
             feedback: isCorrect
-              ? 'Correct!'
-              : `Incorrect. The correct answer is: ${correctAnswer}`,
-            topic: q.topic ?? 'General',
+              ? (explanation ? `Correct! ${explanation}` : 'Correct!')
+              : `Incorrect. The correct answer is: ${correctAnswer}${explanation ? ` — ${explanation}` : ''}`,
+            topic: q.topic ?? storedQ?.topic ?? 'General',
           };
         }
 
@@ -352,6 +356,28 @@ export class ExamOrchestrator {
     } catch (err: any) {
       // Session save failing should not abort the response — log and continue
       logger.error('[ExamOrchestrator] Failed to save session', {
+        examId: input.examId,
+        error: err.message,
+      });
+    }
+
+    // Persist exam result row so GET /api/exam/history and analytics reflect every completed exam
+    try {
+      await this.store.saveResult({
+        exam_id:         input.examId,
+        user_id:         input.userId,
+        score:           totalScore,
+        percentage:      scorePercent,
+        passed:          scorePercent >= 60,
+        time_taken:      typeof input.timeTaken === 'number' && Number.isFinite(input.timeTaken) && input.timeTaken >= 0
+          ? Math.round(input.timeTaken)
+          : 0,
+        correct_answers: correctCount,
+        total_questions: input.questions.length,
+        answers:         results,
+      });
+    } catch (err: any) {
+      logger.error('[ExamOrchestrator] Failed to save exam result', {
         examId: input.examId,
         error: err.message,
       });

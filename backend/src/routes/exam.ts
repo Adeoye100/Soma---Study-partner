@@ -12,6 +12,9 @@
  *    ExamOrchestrator before any write (C1 fix).
  */
 import { Router, Request, Response } from 'express';
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { body, query } from 'express-validator';
 import { asyncHandler } from '@/middleware/errorHandler';
 import { authMiddleware, AuthenticatedRequest } from '@/middleware/auth';
@@ -28,9 +31,106 @@ import { createClient } from '@supabase/supabase-js';
 import { config } from '@/config';
 import { logger } from '@/shared/utils/logger';
 
-// Shared in-memory store for Clerk-authenticated sessions whose RS256 JWTs and
+// Shared store for Clerk-authenticated sessions whose RS256 JWTs and
 // string user IDs (`user_...`) are not compatible with Supabase PostgREST RLS/UUID columns.
-const clerkExamStore = new InMemoryStoreAdapter();
+// Persists exams & answer keys to disk outside Jest tests so dev server restarts never wipe
+// an in-progress exam's answer keys.
+class PersistentClerkExamStore extends InMemoryStoreAdapter {
+  private readonly storePath: string;
+  private readonly persistEnabled: boolean;
+
+  constructor(storePath: string, persistEnabled: boolean) {
+    super();
+    this.storePath = storePath;
+    this.persistEnabled = persistEnabled;
+    if (this.persistEnabled) {
+      this.hydrate();
+    }
+  }
+
+  private hydrate(): void {
+    try {
+      if (!fs.existsSync(this.storePath)) return;
+      const raw = fs.readFileSync(this.storePath, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed?.exams)) {
+        for (const [id, row] of parsed.exams) this.exams.set(id, row);
+      }
+      if (Array.isArray(parsed?.questions)) {
+        for (const [id, row] of parsed.questions) this.questions.set(id, row);
+      }
+      if (Array.isArray(parsed?.results)) {
+        for (const [id, row] of parsed.results) this.results.set(id, row);
+      }
+    } catch (err: any) {
+      logger.warn('[exam] Could not hydrate Clerk exam store from disk', { error: err?.message });
+    }
+  }
+
+  private flush(): void {
+    if (!this.persistEnabled) return;
+    try {
+      fs.mkdirSync(path.dirname(this.storePath), { recursive: true });
+      const payload = {
+        exams: [...this.exams.entries()].slice(-100),
+        questions: [...this.questions.entries()].slice(-2000),
+        results: [...this.results.entries()].slice(-200),
+      };
+      fs.writeFileSync(this.storePath, JSON.stringify(payload), 'utf8');
+    } catch (err: any) {
+      logger.warn('[exam] Could not persist Clerk exam store to disk', { error: err?.message });
+    }
+  }
+
+  override async createExam(data: Parameters<InMemoryStoreAdapter['createExam']>[0]) {
+    const row = await super.createExam(data);
+    if (this.persistEnabled) {
+      this.exams.delete(row.id);
+      const uniqueRow = { ...row, id: `clerk-${crypto.randomUUID()}` };
+      this.exams.set(uniqueRow.id, uniqueRow);
+      this.flush();
+      return uniqueRow;
+    }
+    return row;
+  }
+
+  override async insertQuestions(rows: Parameters<InMemoryStoreAdapter['insertQuestions']>[0]) {
+    const inserted = await super.insertQuestions(rows);
+    if (this.persistEnabled) {
+      const uniqueRows = inserted.map((row) => {
+        this.questions.delete(row.id);
+        const uniqueRow = { ...row, id: `clerk-q-${crypto.randomUUID()}` };
+        this.questions.set(uniqueRow.id, uniqueRow);
+        return uniqueRow;
+      });
+      this.flush();
+      return uniqueRows;
+    }
+    return inserted;
+  }
+
+  override async saveResult(data: Parameters<InMemoryStoreAdapter['saveResult']>[0]) {
+    const saved = await super.saveResult(data);
+    if (this.persistEnabled) {
+      this.results.delete(saved.id);
+      const uniqueSaved = { ...saved, id: `clerk-r-${crypto.randomUUID()}` };
+      this.results.set(uniqueSaved.id, uniqueSaved);
+      this.flush();
+      return uniqueSaved;
+    }
+    return saved;
+  }
+
+  override async deleteExam(id: string) {
+    await super.deleteExam(id);
+    this.flush();
+  }
+}
+
+const clerkExamStore = new PersistentClerkExamStore(
+  path.resolve(process.cwd(), 'logs', 'clerk-exam-store.json'),
+  process.env.NODE_ENV !== 'test'
+);
 
 // ── Composition root helper ───────────────────────────────────────────────────
 // Clerk tokens use the Clerk-scoped store; Supabase tokens forward the user JWT
@@ -195,14 +295,14 @@ router.post(
     const token = requireToken(req, res);
     if (!token) return;
     const userId = req.user!.id;
-    const { examId, answers, questions, question, answer, options, correctAnswer, topic } = req.body;
+    const { examId, answers, questions, question, answer, options, correctAnswer, topic, timeTaken } = req.body;
 
     try {
       const orchestrator = makeOrchestrator(token);
 
       // Mode A: full exam evaluation
       if (examId && answers && questions && Array.isArray(questions)) {
-        const output = await orchestrator.evaluate({ examId, userId, answers, questions });
+        const output = await orchestrator.evaluate({ examId, userId, answers, questions, timeTaken });
         return res.status(200).json({ success: true, ...output });
       }
 
@@ -255,9 +355,19 @@ router.get(
           id: r.id, examId: r.exam_id,
           title: r.exam?.title ?? r.exams?.title ?? 'Untitled Exam',
           subject: r.exam?.title?.split(' - ')[0] ?? r.exams?.title?.split(' - ')[0] ?? 'General',
+          type: r.exam?.type ?? r.exams?.type ?? 'OBJECTIVE',
+          difficulty: r.exam?.difficulty ?? r.exams?.difficulty ?? 'medium',
           score: r.score, percentage: r.percentage, passed: r.passed,
           timeTaken: r.time_taken, correctAnswers: r.correct_answers,
           totalQuestions: r.total_questions, dateTaken: r.created_at,
+          evaluations: Array.isArray(r.answers)
+            ? r.answers.map((a: any) => ({
+                score: typeof a?.score === 'number' ? a.score : (a?.isCorrect ? 10 : 0),
+                isCorrect: Boolean(a?.isCorrect),
+                topic: typeof a?.topic === 'string' && a.topic.trim() ? a.topic.trim() : 'General',
+                feedback: typeof a?.feedback === 'string' ? a.feedback : '',
+              }))
+            : [],
         })),
         pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
       });
