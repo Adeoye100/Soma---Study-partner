@@ -5,6 +5,7 @@ import { evaluateExam } from '../services/geminiService';
 import { Button } from '@/components/ui/button';
 import Loader from './Loader';
 import ShaderBackground from './ShaderBackground';
+import QuestionPinButton from './QuestionPinButton';
 
 interface ExamScreenProps {
   questions: Question[];
@@ -109,7 +110,12 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish }) 
 
             {/* Question */}
             <div className="mb-6 sm:mb-8 min-h-[80px] sm:min-h-[100px]">
-                <p className="text-base sm:text-lg text-foreground leading-relaxed transition-colors duration-200">{currentQuestion.question}</p>
+                <div className="flex flex-col gap-4">
+                    <p className="text-base sm:text-lg text-foreground leading-relaxed transition-colors duration-200">{currentQuestion.question}</p>
+                    <div className="flex justify-end">
+                        <QuestionPinButton key={currentQuestionIndex} question={currentQuestion} sourceTitle={config.title} />
+                    </div>
+                </div>
             </div>
 
             {/* Answer Area */}

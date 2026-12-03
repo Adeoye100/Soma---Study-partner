@@ -2,15 +2,13 @@ import React, { useState } from 'react';
 import {
   Layers,
   RotateCw,
-  CheckCircle2,
-  Bookmark,
-  Sparkles,
+  Pin,
   Search,
-  Filter,
   BrainCircuit,
-  ArrowRight
+  X
 } from 'lucide-react';
 import { Flashcard } from './types';
+import { PinnedQuestion, loadPinnedQuestions, removePinnedQuestion } from '../../services/pinnedQuestions';
 
 const INITIAL_CARDS: Flashcard[] = [
   {
@@ -50,25 +48,96 @@ const INITIAL_CARDS: Flashcard[] = [
   }
 ];
 
+interface VaultCardProps {
+  id: string;
+  front: string;
+  back: string;
+  category: string;
+  difficulty: string;
+  isPinned?: boolean;
+  onUnpin?: (id: string) => void;
+}
+
+const VaultCard: React.FC<VaultCardProps> = ({ id, front, back, category, difficulty, isPinned = false, onUnpin }) => {
+  const [isFlipped, setIsFlipped] = useState(false);
+
+  return (
+    <article className="relative min-h-[220px] bg-surface-1 border border-border hover:border-white/60 transition-colors duration-200">
+      <button
+        type="button"
+        onClick={() => setIsFlipped((previous) => !previous)}
+        aria-label={isFlipped ? `Show question: ${front}` : `Show answer: ${front}`}
+        className="group w-full min-h-[220px] p-5 text-left flex flex-col justify-between select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white focus-visible:ring-inset"
+      >
+        <div className={`flex items-center justify-between text-xs font-mono text-text-3 mb-2 ${isPinned ? 'pr-8' : ''}`}>
+          <span className="uppercase text-[10px] px-1.5 py-0.5 bg-surface-2 border border-border text-text-2">
+            {category}
+          </span>
+          <span className="flex items-center gap-1 text-[11px] text-text-2">
+            <RotateCw className="size-3 group-hover:rotate-180 transition-transform duration-300" aria-hidden="true" />
+            {isFlipped ? 'Answer' : 'Prompt'}
+          </span>
+        </div>
+
+        <div className="my-auto py-2">
+          {!isFlipped ? (
+            <p className="text-sm sm:text-base font-semibold text-text-1 leading-relaxed break-words">{front}</p>
+          ) : (
+            <p className="text-xs sm:text-sm text-text-2 leading-relaxed break-words">{back}</p>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between text-[11px] font-mono text-text-3 pt-3 border-t border-border/50 gap-3">
+          <span className="shrink-0">Difficulty: {difficulty}</span>
+          <span className="text-text-2 group-hover:text-text-1 transition-colors text-right">
+            {isFlipped ? 'Click to show prompt' : 'Click to reveal answer'}
+          </span>
+        </div>
+      </button>
+
+      {isPinned && onUnpin && (
+        <button
+          type="button"
+          onClick={() => onUnpin(id)}
+          aria-label="Unpin question"
+          title="Remove from Knowledge Vault"
+          className="absolute top-4 right-4 z-10 p-1 text-text-2 hover:bg-surface-2 hover:text-text-1 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white"
+        >
+          <X className="size-3.5" aria-hidden="true" />
+        </button>
+      )}
+    </article>
+  );
+};
+
 export const Page4Library: React.FC = () => {
-  const [cards, setCards] = useState<Flashcard[]>(INITIAL_CARDS);
-  const [flippedCards, setFlippedCards] = useState<Record<string, boolean>>({});
+  const cards = INITIAL_CARDS;
+  const [pinnedQuestions, setPinnedQuestions] = useState<PinnedQuestion[]>(() => loadPinnedQuestions());
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const toggleFlip = (id: string) => {
-    setFlippedCards(prev => ({ ...prev, [id]: !prev[id] }));
+  const categories = [
+    'All',
+    ...Array.from(new Set([
+      ...cards.map((card) => card.category),
+      ...pinnedQuestions.map((question) => question.topic),
+    ])),
+  ];
+
+  const matchesFilter = (front: string, back: string, category: string) => {
+    const matchesCat = selectedCategory === 'All' || category === selectedCategory;
+    const matchesSearch =
+      front.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      back.toLowerCase().includes(searchQuery.toLowerCase());
+    return matchesCat && matchesSearch;
   };
 
-  const categories = ['All', 'Algorithms', 'Neuroscience', 'Constitutional Law', 'Economics', 'Systems'];
+  const filteredPinnedQuestions = pinnedQuestions.filter((question) => matchesFilter(question.question, question.answer, question.topic));
+  const filteredCards = cards.filter((card) => matchesFilter(card.front, card.back, card.category));
 
-  const filteredCards = cards.filter(card => {
-    const matchesCat = selectedCategory === 'All' || card.category === selectedCategory;
-    const matchesSearch =
-      card.front.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      card.back.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesCat && matchesSearch;
-  });
+  const handleUnpin = (id: string) => {
+    setPinnedQuestions(removePinnedQuestion(id));
+  };
 
   return (
     <div className="w-full max-w-5xl mx-auto flex flex-col gap-6 py-4 px-4 sm:px-6">
@@ -89,7 +158,7 @@ export const Page4Library: React.FC = () => {
 
         <div className="flex items-center gap-2 text-xs font-mono text-text-2 bg-surface-2 px-3 py-1.5 border border-border">
           <BrainCircuit className="size-4 text-text-1" />
-          <span>{filteredCards.length} Concept Cards</span>
+          <span>{filteredPinnedQuestions.length + filteredCards.length} Cards</span>
         </div>
       </div>
 
@@ -126,49 +195,56 @@ export const Page4Library: React.FC = () => {
         </div>
       </div>
 
-      {/* Flashcard Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {filteredCards.map(card => {
-          const isFlipped = Boolean(flippedCards[card.id]);
+      {filteredPinnedQuestions.length > 0 && (
+        <section className="flex flex-col gap-3" aria-labelledby="pinned-questions-heading">
+          <div className="flex items-center justify-between border-b border-border pb-2">
+            <h3 id="pinned-questions-heading" className="text-sm font-semibold text-text-1 flex items-center gap-2">
+              <Pin className="size-3.5" aria-hidden="true" />
+              Pinned Questions
+            </h3>
+            <span className="text-[11px] font-mono text-text-3">{filteredPinnedQuestions.length} saved</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {filteredPinnedQuestions.map((question) => (
+              <VaultCard
+                key={question.id}
+                id={question.id}
+                front={question.question}
+                back={question.answer}
+                category={question.topic}
+                difficulty="Pinned"
+                isPinned
+                onUnpin={handleUnpin}
+              />
+            ))}
+          </div>
+        </section>
+      )}
 
-          return (
-            <div
-              key={card.id}
-              onClick={() => toggleFlip(card.id)}
-              className="group cursor-pointer min-h-[220px] p-5 bg-surface-1 border border-border hover:border-white/60 transition-all duration-200 flex flex-col justify-between select-none relative"
-            >
-              <div className="flex items-center justify-between text-xs font-mono text-text-3 mb-2">
-                <span className="uppercase text-[10px] px-1.5 py-0.5 bg-surface-2 border border-border text-text-2">
-                  {card.category}
-                </span>
-                <span className="flex items-center gap-1 text-[11px] text-text-2">
-                  <RotateCw className="size-3 group-hover:rotate-180 transition-transform duration-300" />
-                  {isFlipped ? 'Answer' : 'Prompt'}
-                </span>
-              </div>
-
-              <div className="my-auto py-2">
-                {!isFlipped ? (
-                  <p className="text-sm sm:text-base font-semibold text-text-1 leading-relaxed">
-                    {card.front}
-                  </p>
-                ) : (
-                  <p className="text-xs sm:text-sm text-text-2 leading-relaxed">
-                    {card.back}
-                  </p>
-                )}
-              </div>
-
-              <div className="flex items-center justify-between text-[11px] font-mono text-text-3 pt-3 border-t border-border/50">
-                <span>Difficulty: {card.difficulty}</span>
-                <span className="text-text-2 group-hover:text-text-1 transition-colors">
-                  {isFlipped ? 'Click to show prompt' : 'Click to reveal answer'}
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      <section className="flex flex-col gap-3" aria-labelledby="concept-cards-heading">
+        <div className="flex items-center justify-between border-b border-border pb-2">
+          <h3 id="concept-cards-heading" className="text-sm font-semibold text-text-1">Concept Cards</h3>
+          <span className="text-[11px] font-mono text-text-3">{filteredCards.length} available</span>
+        </div>
+        {filteredCards.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {filteredCards.map((card) => (
+              <VaultCard
+                key={card.id}
+                id={card.id}
+                front={card.front}
+                back={card.back}
+                category={card.category}
+                difficulty={card.difficulty}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="border border-border bg-surface-1 p-8 text-center text-sm text-text-2">
+            No concept cards match the current filter.
+          </div>
+        )}
+      </section>
     </div>
   );
 };

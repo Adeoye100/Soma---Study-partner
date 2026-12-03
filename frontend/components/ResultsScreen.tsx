@@ -4,6 +4,7 @@ import { ExamResult } from '../types';
 import { CheckCircle2, XCircle, Download, RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import ShaderBackground from './ShaderBackground';
+import QuestionPinButton from './QuestionPinButton';
 
 declare global {
   interface Window {
@@ -169,7 +170,10 @@ main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-siz
                                     <div className="flex items-start gap-3">
                                         {evaluations[i].isCorrect ? <CheckCircle2 className="h-5 w-5 sm:h-6 sm:w-6 text-success flex-shrink-0 mt-1"/> : <XCircle className="h-5 w-5 sm:h-6 sm:w-6 text-destructive flex-shrink-0 mt-1"/>}
                                         <div className="min-w-0 flex-1">
-                                            <p className="font-semibold text-sm sm:text-base text-card-foreground break-words transition-colors duration-200">{i+1}. {q.question}</p>
+                                            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                                                <p className="font-semibold text-sm sm:text-base text-card-foreground break-words transition-colors duration-200">{i+1}. {q.question}</p>
+                                                <QuestionPinButton key={q.id || i} question={q} sourceTitle={config.title} className="self-start shrink-0" />
+                                            </div>
                                             <p className="text-xs sm:text-sm mt-2 text-card-foreground"><span className="font-semibold text-card-foreground">Answer:</span> <span className="text-muted-foreground transition-colors duration-200">{result.userAnswers[i] || "No answer"}</span></p>
                                             <div className="mt-3 bg-muted/60 border border-border/50 p-2 sm:p-3 rounded-md transition-colors duration-200">
                                                 <p className="font-semibold text-xs sm:text-sm text-card-foreground transition-colors duration-200">Feedback:</p>
