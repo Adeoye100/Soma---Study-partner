@@ -145,11 +145,17 @@ export const config: Config = {
 
   // OCR uses its own rotating Gemini credentials and never falls back to exam-generation keys.
   geminiOcrKeys: getEnvVarAsArray('GEMINI_OCR_KEYS'),
-  geminiOcrModels: [
-    'gemini-2.5-flash-lite',
-    'gemini-2.5-flash',
-    'gemini-2.0-flash-lite',
-  ],
+  geminiOcrModels: (() => {
+    const configured = getEnvVarAsArray('GEMINI_OCR_MODELS');
+    return configured.length > 0
+      ? configured
+      : [
+          'gemini-3.5-flash-lite',
+          'gemini-flash-lite-latest',
+          'gemini-3.5-flash',
+          'gemini-3.1-flash-lite',
+        ];
+  })(),
   maxOcrPdfPages: getOptionalEnvVarAsNumber('MAX_OCR_PDF_PAGES', 10),
   
   rateLimitWindowMs: getOptionalEnvVarAsNumber('RATE_LIMIT_WINDOW_MS', 900000),

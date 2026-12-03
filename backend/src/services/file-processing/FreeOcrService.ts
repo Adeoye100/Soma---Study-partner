@@ -372,7 +372,11 @@ export class FreeOcrService {
         const files = await fs.readdir(tempDir);
         convertedImages = files
           .filter(f => f.startsWith(`page_${tempId}`) && f.endsWith('.png'))
-          .sort()
+          .sort((a, b) => {
+            const numA = parseInt(a.match(/(\d+)\.png$/)?.[1] || '0', 10);
+            const numB = parseInt(b.match(/(\d+)\.png$/)?.[1] || '0', 10);
+            return numA - numB;
+          })
           .map(f => path.join(tempDir, f));
       } catch (ppmErr: any) {
         logger.error('[FreeOcrService] pdftoppm failed for scanned PDF', { error: ppmErr?.message });

@@ -122,9 +122,11 @@ export class ImageParser {
     const langHint = language ? ` The source language is ${language}.` : '';
     const prompt =
       'Transcribe only the readable educational content in this image. ' +
-      'Preserve headings, bullet points, formulas and equations using plain text or LaTeX, ' +
-      'and keep table rows and columns understandable. Do not describe the image, add commentary, ' +
-      'or invent missing text. Return an empty response when no readable text is present.' +
+      'Preserve headings, subheadings, bullet points, formulas and equations using plain text or LaTeX, ' +
+      'and keep table rows and columns understandable. Ignore reversed ink bleed-through from other pages, ' +
+      'crossed-out words, margins, fingers, and unrelated photos on adjacent pages. ' +
+      'Do not describe the image, add commentary, or invent missing text. ' +
+      'Return an empty response when no readable text is present.' +
       langHint;
 
     const contents = [{
@@ -157,6 +159,9 @@ export class ImageParser {
               'Content-Type': 'application/json',
               'x-goog-api-key': apiKey,
             },
+            signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+              ? AbortSignal.timeout(30_000)
+              : undefined,
             body: JSON.stringify({
               contents,
               generationConfig: {
@@ -187,9 +192,16 @@ export class ImageParser {
             break;
           }
 
+          const errMsg = data.error?.message || responseText.slice(0, 240);
           lastError = new Error(
-            `Gemini OCR ${response.status}: ${data.error?.message || responseText.slice(0, 240)}`,
+            `Gemini OCR ${response.status}: ${errMsg}`,
           );
+
+          const isApiKeyError = response.status === 400 && /api[\s_-]*key/i.test(errMsg);
+          if (isApiKeyError) {
+            this.currentKeyIndex = (this.currentKeyIndex + 1) % this.apiKeys.length;
+            continue;
+          }
 
           if (response.status === 404 || response.status === 400) {
             modelCooldownUntil.set(model, Date.now() + 60 * 60 * 1000);

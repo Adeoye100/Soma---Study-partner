@@ -11,6 +11,7 @@ import {
   Clock,
   ArrowUp,
   AlertCircle,
+  Info,
   LoaderCircle
 } from 'lucide-react';
 import { ExamConfig, ExamType, Difficulty, TimeIntensity, Material, Question } from '../../types';
@@ -104,6 +105,29 @@ const getRandomWelcomeMessage = (hour: number): string => {
   }
   const index = Math.floor(Math.random() * pool.length);
   return pool[index];
+};
+
+const isTopicOutlineText = (text: string): boolean => {
+  const cleaned = text.trim();
+  if (!cleaned) return false;
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  if (words.length < 120) return true;
+
+  const lines = cleaned.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  if (lines.length === 0) return false;
+
+  const avgWordsPerLine = words.length / lines.length;
+  const proseSentences = cleaned
+    .split(/(?<=[.!?])\s+/)
+    .map(s => s.trim())
+    .filter(s => s.split(/\s+/).filter(Boolean).length >= 12 && /[.!?]$/.test(s));
+
+  const outlineLineRegex = /^(?:[-*\u2022\u25e6\u25aa\u2023\u25ba]|->|=>|\d+[.)]|[a-zA-Z][.)]|[IVXivx]+[.)]|#{1,6}\s)/;
+  const headingOrBulletLines = lines.filter(
+    line => outlineLineRegex.test(line) || line.endsWith(':') || line.split(/\s+/).filter(Boolean).length <= 6
+  );
+
+  return proseSentences.length < 2 && (avgWordsPerLine < 9 || headingOrBulletLines.length / lines.length >= 0.6);
 };
 
 export const Page1Studio: React.FC<Page1StudioProps> = ({
@@ -400,48 +424,58 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
 
           {/* Attached Files List Chips */}
           {materials.length > 0 && (
-            <div className="flex flex-wrap gap-2 pt-2 border-t border-border dark:border-[#27272a] border-[#e4e4e7]">
-              {materials.map((mat, idx) => {
-                const usesOcr = Boolean(mat.method && (mat.method.includes('ocr') || mat.method.includes('vision') || mat.method.includes('scanned')));
-                const metadataTitle = [
-                  mat.method ? `Method: ${mat.method}` : null,
-                  typeof mat.confidence === 'number' ? `Confidence: ${Math.round(mat.confidence * 100)}%` : null,
-                  mat.pages && mat.pages > 1 ? `Pages: ${mat.pages}` : null,
-                  mat.warnings?.length ? mat.warnings.join(' ') : null,
-                ].filter(Boolean).join(' | ');
+            <div className="flex flex-col gap-2 pt-2 border-t border-border dark:border-[#27272a] border-[#e4e4e7]">
+              <div className="flex flex-wrap gap-2">
+                {materials.map((mat, idx) => {
+                  const usesOcr = Boolean(mat.method && (mat.method.includes('ocr') || mat.method.includes('vision') || mat.method.includes('scanned')));
+                  const metadataTitle = [
+                    mat.method ? `Method: ${mat.method}` : null,
+                    typeof mat.confidence === 'number' ? `Confidence: ${Math.round(mat.confidence * 100)}%` : null,
+                    mat.pages && mat.pages > 1 ? `Pages: ${mat.pages}` : null,
+                    mat.warnings?.length ? mat.warnings.join(' ') : null,
+                  ].filter(Boolean).join(' | ');
 
-                return (
-                  <div
-                    key={idx}
-                    className="flex items-center gap-1.5 px-2.5 py-1 text-xs bg-surface-2 dark:bg-[#18181b] bg-[#f4f4f5] border border-border dark:border-[#27272a] border-[#d4d4d8] text-text-1"
-                    title={metadataTitle || undefined}
-                  >
-                    <FileText className="size-3 text-text-2 dark:text-zinc-400 text-zinc-600" />
-                    <span className="truncate max-w-[180px]">{mat.name}</span>
-                    {usesOcr && (
-                      <span className="font-mono text-[10px] text-text-2 dark:text-zinc-300 text-zinc-600">
-                        [OCR{mat.pages && mat.pages > 1 ? ` · ${mat.pages}p` : ''}]
-                      </span>
-                    )}
-                    {usesOcr && typeof mat.confidence === 'number' && (
-                      <span className="font-mono text-[10px] text-text-3 dark:text-zinc-400 text-zinc-500">
-                        {Math.round(mat.confidence * 100)}%
-                      </span>
-                    )}
-                    {mat.warnings && mat.warnings.length > 0 && (
-                      <span className="font-mono text-[10px] text-text-3 dark:text-zinc-400 text-zinc-500">[WARNING]</span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveMaterial(idx)}
-                      className="text-text-3 dark:text-zinc-400 text-zinc-500 hover:text-text-1 dark:hover:text-white hover:text-black ml-1"
-                      title="Remove file"
+                  return (
+                    <div
+                      key={idx}
+                      className="flex items-center gap-1.5 px-2.5 py-1 text-xs bg-surface-2 dark:bg-[#18181b] bg-[#f4f4f5] border border-border dark:border-[#27272a] border-[#d4d4d8] text-text-1"
+                      title={metadataTitle || undefined}
                     >
-                      <X className="size-3" />
-                    </button>
-                  </div>
-                );
-              })}
+                      <FileText className="size-3 text-text-2 dark:text-zinc-400 text-zinc-600" />
+                      <span className="truncate max-w-[180px]">{mat.name}</span>
+                      {usesOcr && (
+                        <span className="font-mono text-[10px] text-text-2 dark:text-zinc-300 text-zinc-600">
+                          [OCR{mat.pages && mat.pages > 1 ? ` · ${mat.pages}p` : ''}]
+                        </span>
+                      )}
+                      {usesOcr && typeof mat.confidence === 'number' && (
+                        <span className="font-mono text-[10px] text-text-3 dark:text-zinc-400 text-zinc-500">
+                          {Math.round(mat.confidence * 100)}%
+                        </span>
+                      )}
+                      {mat.warnings && mat.warnings.length > 0 && (
+                        <span className="font-mono text-[10px] text-text-3 dark:text-zinc-400 text-zinc-500">[WARNING]</span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveMaterial(idx)}
+                        className="text-text-3 dark:text-zinc-400 text-zinc-500 hover:text-text-1 dark:hover:text-white hover:text-black ml-1"
+                        title="Remove file"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              {isTopicOutlineText(materials.map(m => m.content).join('\n\n')) && (
+                <div className="flex items-start gap-1.5 text-[11px] text-text-3 dark:text-zinc-400 text-zinc-600">
+                  <Info className="size-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    [INFO] Topic outline detected. Soma will generate conceptual exam questions scoped to these headings. Attach full notes for passage-specific questions.
+                  </span>
+                </div>
+              )}
             </div>
           )}
 

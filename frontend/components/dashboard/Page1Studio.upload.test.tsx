@@ -205,4 +205,40 @@ describe('Page1Studio file upload (Clerk-authenticated user)', () => {
     expect(await screen.findByText(/Could not detect readable text/i)).toBeInTheDocument();
     expect(screen.queryByText('blank.jpg')).not.toBeInTheDocument();
   });
+
+  it('displays an informational notice when extracted OCR text is a short topic outline', async () => {
+    fetchSpy.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/exam/quota')) {
+        return new Response(JSON.stringify({ success: true, quota: { limit: 3, used: 0, remaining: 3, isUnlimited: false } }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            text: '- Introduction to OOP:\n  - Encapsulation\n  - Abstraction\n  - Inheritance\n  - Polymorphism',
+            method: 'gemini-vision-ocr',
+            confidence: 0.93,
+            pages: 1,
+            warnings: [],
+            processingTimeMs: 310,
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    render(
+      <Page1Studio
+        user={clerkMappedUser}
+        onExamStart={vi.fn()}
+      />
+    );
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const outlineImg = new File(['jpeg bytes'], 'outline.jpeg', { type: 'image/jpeg' });
+    fireEvent.change(fileInput, { target: { files: [outlineImg] } });
+
+    expect(await screen.findByText(/Topic outline detected/i)).toBeInTheDocument();
+  });
 });

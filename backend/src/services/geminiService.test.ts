@@ -1,5 +1,11 @@
 import { TextSanitizer } from '@/services/file-processing/TextSanitizer';
-import { fetchWithBackoff, callOpenRouterWithModels, parseGeminiResponse } from '@/services/geminiService';
+import {
+  fetchWithBackoff,
+  callOpenRouterWithModels,
+  parseGeminiResponse,
+  classifyMaterialMode,
+  buildExamPrompt,
+} from '@/services/geminiService';
 import { config } from '@/config';
 import winston from 'winston';
 
@@ -446,6 +452,72 @@ ${sa}
       const parsed = parseGeminiResponse(withColonAndTrailingComma, parseConfig);
       expect(parsed).toHaveLength(1);
       expect(parsed[0].question_text).toBe('Note: why does encapsulation protect student grades?');
+    });
+  });
+
+  describe('Material mode classification and dual-mode exam prompting', () => {
+    const oopHandwrittenOutline = [
+      '- Introduction to object-oriented Concepts and paradigms:',
+      '  - Course overview & Intro',
+      '  - Key Terminologies:',
+      '    - OOP',
+      '    - Object-Oriented Analysis (OOA)',
+      '    - Object-Oriented Design (OOD)',
+      '    - Object, class, Encapsulation, Abstraction, Inheritance, polymorphism',
+      '  - Procedural and Object oriented programming',
+      '    - Core pillars of OOP',
+    ].join('\n');
+
+    const longBulletSyllabus = Array.from({ length: 28 }, (_, i) =>
+      `- Week ${i + 1}: Module Topic ${i + 1} Overview`
+    ).join('\n');
+
+    const fullProseNotes =
+      'Object-oriented programming organizes software around objects that bundle state and behavior together in cohesive units. ' +
+      'Encapsulation restricts direct access to internal fields by exposing controlled public methods, preventing accidental corruption of critical application data. ' +
+      'Abstraction hides low-level implementation details behind clear interfaces so developers can reason about complex subsystems without tracking every internal operation. ' +
+      'Inheritance allows a subclass to reuse and specialize attributes and methods defined by a parent class while maintaining a clear hierarchy. ' +
+      'Polymorphism enables different classes to respond to the same method call in ways tailored to their specific types, supporting flexible runtime dispatch. ' +
+      'Unlike procedural programming, which separates global data structures from independent functions, object-oriented design keeps state coupled with the operations that validate and mutate it.';
+
+    it('classifies short heading/subheading outlines as SYLLABUS_OUTLINE', () => {
+      expect(classifyMaterialMode(oopHandwrittenOutline)).toBe('SYLLABUS_OUTLINE');
+      expect(classifyMaterialMode('OOP, Encapsulation, Polymorphism')).toBe('SYLLABUS_OUTLINE');
+    });
+
+    it('classifies long bullet-only syllabi with no prose sentences as SYLLABUS_OUTLINE', () => {
+      expect(classifyMaterialMode(longBulletSyllabus)).toBe('SYLLABUS_OUTLINE');
+    });
+
+    it('classifies explanatory lecture notes as FULL_CONTENT', () => {
+      expect(classifyMaterialMode(fullProseNotes)).toBe('FULL_CONTENT');
+    });
+
+    it('uses SYLLABUS / TOPIC OUTLINE MODE rules when building a prompt from headings alone', () => {
+      const prompt = buildExamPrompt(oopHandwrittenOutline, {
+        subject: 'Object-Oriented Programming',
+        type: 'OBJECTIVE',
+        difficulty: 'medium',
+        numQuestions: 10,
+      });
+
+      expect(prompt).toContain('SYLLABUS / TOPIC OUTLINE MODE');
+      expect(prompt).toContain('NO META-OUTLINE QUESTIONS');
+      expect(prompt).toContain('STRICT SCOPE BOUNDARY');
+      expect(prompt).not.toContain('Questions must NOT be answerable from general');
+    });
+
+    it('preserves strict passage anchoring rules for full study notes', () => {
+      const prompt = buildExamPrompt(fullProseNotes, {
+        subject: 'Object-Oriented Programming',
+        type: 'OBJECTIVE',
+        difficulty: 'medium',
+        numQuestions: 10,
+      });
+
+      expect(prompt).toContain('CONTENT ANCHORING RULES (CRITICAL)');
+      expect(prompt).toContain('Questions must NOT be answerable from general');
+      expect(prompt).not.toContain('SYLLABUS / TOPIC OUTLINE MODE');
     });
   });
 });

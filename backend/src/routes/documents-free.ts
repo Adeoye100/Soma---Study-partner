@@ -160,7 +160,7 @@ router.get('/health', async (_req: Request, res: Response) => {
     success: true,
     service: 'document-extraction',
     status: 'healthy',
-    processors: ['pdf-parse', 'mammoth-docx', 'pptx-zip-xml', 'plain-text'],
+    processors: ['pdf-parse', 'mammoth-docx', 'plain-text', 'gemini-vision-ocr', 'tesseract-ocr'],
     capabilities,
   });
 });
