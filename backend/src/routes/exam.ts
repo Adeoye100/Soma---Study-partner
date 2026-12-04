@@ -251,10 +251,13 @@ router.post(
         })),
       });
     } catch (error: any) {
-      logger.error('[exam/generate]', { message: error.message });
+      logger.error('[exam/generate]', { message: error?.message, stack: error?.stack });
+      const isTooShort = typeof error?.message === 'string' && error.message.includes('No questions');
       return res.status(500).json({
-        error: 'Exam generation failed', message: error.message,
-        ...(error.message?.includes('No questions') ? { hint: 'Material may be too short.' } : {}),
+        error: 'Exam generation failed',
+        message: isTooShort
+          ? 'Could not generate enough questions from this material. Try adding more notes or adjusting your settings.'
+          : 'Unable to generate your exam right now. Please try again in a moment.',
       });
     }
   })
@@ -279,9 +282,14 @@ router.post(
       const result = await makeOrchestrator(token).submit({ examId, answers, userId });
       return res.json({ message: 'Exam submitted successfully', result });
     } catch (error: any) {
-      logger.error('[exam/submit]', { message: error.message });
-      const status = error.message?.includes('Unauthorized') ? 403 : 500;
-      return res.status(status).json({ error: 'Exam submission failed', message: error.message });
+      logger.error('[exam/submit]', { message: error?.message, stack: error?.stack });
+      const isUnauthorized = typeof error?.message === 'string' && error.message.includes('Unauthorized');
+      return res.status(isUnauthorized ? 403 : 500).json({
+        error: 'Exam submission failed',
+        message: isUnauthorized
+          ? 'You do not have permission to submit this exam.'
+          : 'Unable to submit your exam right now. Please try again.',
+      });
     }
   })
 );
@@ -319,10 +327,11 @@ router.post(
         message: 'Provide { examId, answers, questions } or { question, answer, correctAnswer }.',
       });
     } catch (err: any) {
-      logger.error('[exam/evaluate]', { message: err.message });
-      return res.status(err.status ?? 500).json({
-        error: 'Evaluation failed', message: err.message,
-        ...(process.env.NODE_ENV === 'development' ? { details: err } : {}),
+      logger.error('[exam/evaluate]', { message: err?.message, stack: err?.stack });
+      const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
+      return res.status(status).json({
+        error: 'Evaluation failed',
+        message: 'Unable to grade your answers right now. Please try again shortly.',
       });
     }
   })
@@ -372,8 +381,11 @@ router.get(
         pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
       });
     } catch (error: any) {
-      logger.error('[exam/history]', { message: error.message });
-      return res.status(500).json({ error: 'Failed to retrieve exam history', message: error.message });
+      logger.error('[exam/history]', { message: error?.message, stack: error?.stack });
+      return res.status(500).json({
+        error: 'Failed to retrieve exam history',
+        message: 'Unable to load your exam history right now.',
+      });
     }
   })
 );
@@ -402,8 +414,11 @@ router.get(
         pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
       });
     } catch (error: any) {
-      logger.error('[exam/list]', { message: error.message });
-      return res.status(500).json({ error: 'Failed to retrieve exams', message: error.message });
+      logger.error('[exam/list]', { message: error?.message, stack: error?.stack });
+      return res.status(500).json({
+        error: 'Failed to retrieve exams',
+        message: 'Unable to load your exams right now.',
+      });
     }
   })
 );
@@ -436,8 +451,11 @@ router.get(
         })),
       });
     } catch (error: any) {
-      logger.error('[exam/get]', { message: error.message });
-      return res.status(500).json({ error: 'Failed to retrieve exam', message: error.message });
+      logger.error('[exam/get]', { message: error?.message, stack: error?.stack });
+      return res.status(500).json({
+        error: 'Failed to retrieve exam',
+        message: 'Unable to load this exam right now.',
+      });
     }
   })
 );
@@ -470,8 +488,11 @@ router.post(
         evaluation: { score: evaluation.score, feedback: evaluation.feedback, isCorrect: evaluation.isCorrect, correctAnswer: question.correct_answer },
       });
     } catch (error: any) {
-      logger.error('[exam/answer]', { message: error.message });
-      return res.status(500).json({ error: 'Answer evaluation failed', message: error.message });
+      logger.error('[exam/answer]', { message: error?.message, stack: error?.stack });
+      return res.status(500).json({
+        error: 'Answer evaluation failed',
+        message: 'Unable to check your answer right now. Please try again.',
+      });
     }
   })
 );
@@ -512,8 +533,11 @@ router.post(
       logger.info(`[exam/complete] Exam ${req.params.id} score ${finalScore}%`);
       return res.json({ message: 'Exam completed successfully', results: { score: finalScore, percentage, totalQuestions: answers.length, correctAnswers, evaluations } });
     } catch (error: any) {
-      logger.error('[exam/complete]', { message: error.message });
-      return res.status(500).json({ error: 'Exam completion failed', message: error.message });
+      logger.error('[exam/complete]', { message: error?.message, stack: error?.stack });
+      return res.status(500).json({
+        error: 'Exam completion failed',
+        message: 'Unable to finalize your exam right now. Please try again.',
+      });
     }
   })
 );
@@ -533,9 +557,16 @@ router.delete(
       await makeOrchestrator(token).deleteExam(req.params.id, userId);
       return res.json({ message: 'Exam deleted successfully' });
     } catch (error: any) {
-      logger.error('[exam/delete]', { message: error.message });
-      const status = error.message?.includes('Unauthorized') ? 403 : error.message?.includes('not found') ? 404 : 500;
-      return res.status(status).json({ error: 'Exam deletion failed', message: error.message });
+      logger.error('[exam/delete]', { message: error?.message, stack: error?.stack });
+      const isUnauthorized = typeof error?.message === 'string' && error.message.includes('Unauthorized');
+      const isNotFound = typeof error?.message === 'string' && error.message.includes('not found');
+      const status = isUnauthorized ? 403 : isNotFound ? 404 : 500;
+      const message = isUnauthorized
+        ? 'You do not have permission to delete this exam.'
+        : isNotFound
+          ? 'Exam not found.'
+          : 'Unable to delete this exam right now. Please try again.';
+      return res.status(status).json({ error: 'Exam deletion failed', message });
     }
   })
 );

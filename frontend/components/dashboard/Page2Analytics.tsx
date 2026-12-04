@@ -22,23 +22,19 @@ import {
   CheckCircle2,
   BookOpen,
   FileText,
-  Timer,
   RefreshCw,
 } from 'lucide-react';
 import { ExamResult, ExamType, Difficulty, TimeIntensity } from '../../types';
 import { getExamHistory, BackendExamHistoryItem } from '../../services/geminiService';
 import { UploadedFileRecord } from './types';
+import {
+  toLocalDateKey,
+  loadUploadedFiles,
+  computeActiveStreakFromDateMap,
+} from '../../utils/studyStreak';
 
 interface Page2AnalyticsProps {
   history: ExamResult[];
-}
-
-interface FocusSessionRecord {
-  id: string;
-  completedAt: string;
-  durationSeconds: number;
-  mode: 'focus' | 'break';
-  goal?: string;
 }
 
 interface NormalizedExamRecord {
@@ -72,7 +68,7 @@ interface CognitiveAttribute {
 
 interface ActivityEvent {
   id: string;
-  kind: 'exam' | 'upload' | 'focus';
+  kind: 'exam' | 'upload';
   date: Date;
   title: string;
   subtitle: string;
@@ -84,13 +80,6 @@ const TARGET_PACE_SECONDS: Record<string, number> = {
   [TimeIntensity.MODERATE]: 90,
   [TimeIntensity.CHALLENGING]: 45,
 };
-
-function toLocalDateKey(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
 
 function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
@@ -104,28 +93,6 @@ function formatDuration(totalSeconds: number): string {
   const hours = Math.floor(totalMinutes / 60);
   const mins = totalMinutes % 60;
   return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
-}
-
-function loadUploadedFiles(): UploadedFileRecord[] {
-  try {
-    const raw = localStorage.getItem('soma_uploaded_files');
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function loadFocusSessions(): FocusSessionRecord[] {
-  try {
-    const raw = localStorage.getItem('soma_focus_sessions');
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
 }
 
 function normalizeLocalExam(exam: ExamResult, idx: number): NormalizedExamRecord {
@@ -223,7 +190,6 @@ function computeStatusAndDelta(
 export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
   const [backendExams, setBackendExams] = useState<BackendExamHistoryItem[]>([]);
   const [uploadedFiles, setUploadedFiles] = useState<UploadedFileRecord[]>(() => loadUploadedFiles());
-  const [focusSessions, setFocusSessions] = useState<FocusSessionRecord[]>(() => loadFocusSessions());
   const [isSyncing, setIsSyncing] = useState<boolean>(true);
   const [selectedAttributeId, setSelectedAttributeId] = useState<string>('precision');
 
@@ -233,7 +199,6 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
   const syncAnalytics = useCallback(async () => {
     setIsSyncing(true);
     setUploadedFiles(loadUploadedFiles());
-    setFocusSessions(loadFocusSessions());
     try {
       const remote = await getExamHistory(50);
       setBackendExams(remote);
@@ -297,45 +262,21 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
     for (const file of uploadedFiles) {
       bump(file.uploadedAt, 1);
     }
-    for (const session of focusSessions) {
-      bump(session.completedAt, 2);
-    }
 
     return counts;
-  }, [exams, uploadedFiles, focusSessions]);
+  }, [exams, uploadedFiles]);
 
   // Real consecutive-day active streak counting backward from today (or yesterday if none yet today)
-  const currentStreak = useMemo(() => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+  const currentStreak = useMemo(
+    () => computeActiveStreakFromDateMap(dailyCheckpoints),
+    [dailyCheckpoints]
+  );
 
-    const cursor = new Date(today);
-    const todayKey = toLocalDateKey(cursor);
-    if (!dailyCheckpoints.has(todayKey)) {
-      cursor.setDate(cursor.getDate() - 1);
-      if (!dailyCheckpoints.has(toLocalDateKey(cursor))) {
-        return 0;
-      }
-    }
-
-    let streak = 0;
-    while (dailyCheckpoints.has(toLocalDateKey(cursor))) {
-      streak += 1;
-      cursor.setDate(cursor.getDate() - 1);
-    }
-    return streak;
-  }, [dailyCheckpoints]);
-
-  // Core KPI stats strictly derived from real exams and focus sessions
+  // Core KPI stats strictly derived from real exams
   const stats = useMemo(() => {
     const totalExams = exams.length;
     const totalQuestions = exams.reduce((sum, e) => sum + e.totalQuestions, 0);
-    const totalExamSeconds = exams.reduce((sum, e) => sum + e.timeTaken, 0);
-    const totalFocusSeconds = focusSessions.reduce(
-      (sum, s) => sum + (Number(s.durationSeconds) || 0),
-      0
-    );
-    const totalDeliberationSeconds = totalExamSeconds + totalFocusSeconds;
+    const totalDeliberationSeconds = exams.reduce((sum, e) => sum + e.timeTaken, 0);
 
     if (totalExams === 0) {
       return {
@@ -378,7 +319,7 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
       bestScore: bestExam.score,
       bestExamTitle: bestExam.title,
     };
-  }, [exams, focusSessions]);
+  }, [exams]);
 
   // Real Think Time vs Accuracy trajectory (chronological, up to last 12 sessions)
   const trendData = useMemo(() => {
@@ -526,7 +467,7 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
     };
   }, [dailyCheckpoints]);
 
-  // Real Study Activity Timeline events (exams + uploads + focus sessions)
+  // Real Study Activity Timeline events (exams + uploads)
   const allActivityEvents = useMemo<ActivityEvent[]>(() => {
     const events: ActivityEvent[] = [];
 
@@ -556,21 +497,8 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
       });
     }
 
-    for (const session of focusSessions) {
-      const date = new Date(session.completedAt);
-      if (Number.isNaN(date.getTime())) continue;
-      events.push({
-        id: `focus-${session.id}`,
-        kind: 'focus',
-        date,
-        title: session.goal ? `Deep Focus: ${session.goal}` : 'Completed Deep Focus session',
-        subtitle: `${formatDuration(session.durationSeconds)} · ${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`,
-        badge: '[Focus]',
-      });
-    }
-
     return events.sort((a, b) => b.date.getTime() - a.date.getTime());
-  }, [exams, uploadedFiles, focusSessions]);
+  }, [exams, uploadedFiles]);
 
   const availableYears = useMemo(() => {
     const yearSet = new Set<string>([currentYearStr]);
@@ -915,11 +843,7 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
           <span className="text-2xl sm:text-3xl font-semibold font-mono text-text-1">
             {formatDuration(stats.totalDeliberationSeconds)}
           </span>
-          <span className="text-[10px] text-text-2">
-            {focusSessions.length > 0
-              ? `Includes ${focusSessions.length} focus ${focusSessions.length === 1 ? 'session' : 'sessions'}`
-              : 'Recorded exam & focus time'}
-          </span>
+          <span className="text-[10px] text-text-2">Recorded exam deliberation time</span>
         </div>
 
         <div className="p-4 bg-surface-1 border border-border flex flex-col gap-1">
@@ -943,7 +867,7 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
           </h3>
           <span className="text-[11px] font-mono text-text-3">
             {exams.length} {exams.length === 1 ? 'exam' : 'exams'} · {uploadedFiles.length}{' '}
-            {uploadedFiles.length === 1 ? 'material' : 'materials'} · {focusSessions.length} focus
+            {uploadedFiles.length === 1 ? 'material' : 'materials'}
           </span>
         </div>
 
@@ -995,7 +919,7 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
             {/* Heatmap Legend */}
             <div className="flex items-center justify-between text-xs pt-2 text-text-3">
               <span className="text-[11px] text-text-2">
-                Tracked from completed exams, uploaded study materials, and focus sessions
+                Tracked from completed exams and uploaded study materials
               </span>
 
               <div className="flex items-center gap-1.5 text-[10px] font-mono">
@@ -1042,8 +966,8 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
 
           {filteredActivity.length === 0 ? (
             <div className="p-4 bg-surface-2/40 border border-border/60 text-xs text-text-2">
-              No recorded study activity in {selectedYear} yet. Complete an exam, upload study
-              materials in New exam, or finish a Focus Room session to populate this timeline.
+              No recorded study activity in {selectedYear} yet. Complete an exam or upload study
+              materials in New exam to populate this timeline.
             </div>
           ) : (
             <div className="flex flex-col gap-2.5">
@@ -1055,10 +979,8 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
                   <div className="p-1.5 bg-surface-3 text-text-1 shrink-0">
                     {event.kind === 'exam' ? (
                       <CheckCircle2 className="size-3.5 text-text-1" />
-                    ) : event.kind === 'upload' ? (
-                      <FileText className="size-3.5 text-text-1" />
                     ) : (
-                      <Timer className="size-3.5 text-text-1" />
+                      <FileText className="size-3.5 text-text-1" />
                     )}
                   </div>
                   <div className="flex flex-col gap-0.5 text-xs flex-1 min-w-0">

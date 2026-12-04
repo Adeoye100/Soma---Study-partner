@@ -1,4 +1,5 @@
 import { getAuthToken } from './authToken';
+import { toUserFriendlyError } from '../utils/errorMessages';
 import type { ExamConfig, Material, Question, UserAnswer, Evaluation } from '../types';
 import { ExamType, TimeIntensity, Difficulty } from '../types';
 
@@ -113,32 +114,47 @@ export const generateExam = async (config: ExamConfig, materials: Material[]): P
     materials: materialsWithSafeContent
   };
 
-  const response = await fetch('/api/exam/generate', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload)
-  });
+  let response: Response;
+  try {
+    response = await fetch('/api/exam/generate', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload)
+    });
+  } catch {
+    throw new Error('Unable to reach the server right now. Please check your connection and try again.');
+  }
 
   if (response.status === 429) {
     const resetTs = response.headers.get('x-throttle-reset');
     const resetDate = resetTs ? new Date(Number(resetTs) * 1000).toLocaleTimeString() : 'soon';
     const throttleBody = await response.json().catch(() => ({}));
-    throw new Error(throttleBody?.message || `Too many requests. Please try again after ${resetDate}.`);
+    throw new Error(
+      toUserFriendlyError(
+        throttleBody?.message,
+        `Too many requests. Please try again after ${resetDate}.`
+      )
+    );
   }
 
   if (response.status === 400) {
     const errorBody = await response.json().catch(() => ({}));
-    console.error('[ExamGen] Validation error details:', errorBody);
     throw new Error(
-      errorBody?.message ||
-      errorBody?.errors?.map((e: unknown) => (e as { message: string }).message).join(', ') ||
-      'Validation failed — check request body shape'
+      toUserFriendlyError(
+        errorBody?.message,
+        'Please check your exam settings and study material, then try again.'
+      )
     );
   }
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData?.message || errorData?.error || `Request failed: ${response.status}`);
+    throw new Error(
+      toUserFriendlyError(
+        errorData?.message || errorData?.error,
+        'Unable to generate your exam right now. Please try again in a moment.'
+      )
+    );
   }
 
   const data = await response.json();
@@ -173,8 +189,13 @@ export const evaluateAnswer = async (question: Question, userAnswer: string): Pr
   });
 
   if (!response.ok) {
-    const errorData = await response.json();
-    throw new Error(errorData.message || 'Failed to evaluate answer');
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(
+      toUserFriendlyError(
+        errorData?.message || errorData?.error,
+        'Unable to evaluate this answer right now. Please try again.'
+      )
+    );
   }
 
   const data = await response.json();
@@ -204,10 +225,12 @@ export const evaluateExam = async (
   const questionsPayload = questions.map((q, i) => {
     const qId = q.id || `q_${i}`;
     answersMap[qId] = userAnswers[i] || 'No answer provided.';
+    const hasOptions = Array.isArray(q.options) && q.options.length > 0;
+    const resolvedType = q.questionType || (hasOptions ? 'OBJECTIVE' : 'SHORT_ANSWER');
     return {
       id: qId,
       question_text: q.question,
-      question_type: q.options ? 'OBJECTIVE' : 'SHORT_ANSWER',
+      question_type: resolvedType,
       options: q.options || [],
       correct_answer: q.correctAnswer,
       topic: q.topic || 'General',
@@ -227,8 +250,13 @@ export const evaluateExam = async (
   });
 
   if (!response.ok) {
-    const errorData = await response.json();
-    throw new Error(errorData.message || 'Failed to evaluate exam');
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(
+      toUserFriendlyError(
+        errorData?.message || errorData?.error,
+        'Unable to grade your exam right now. Please try again.'
+      )
+    );
   }
 
   const data = await response.json();

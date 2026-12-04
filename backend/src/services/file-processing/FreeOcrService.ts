@@ -381,7 +381,7 @@ export class FreeOcrService {
       } catch (ppmErr: any) {
         logger.error('[FreeOcrService] pdftoppm failed for scanned PDF', { error: ppmErr?.message });
         throw new OcrOperationalError(
-          'Scanned PDF OCR is unavailable because pdftoppm could not render the document. Please upload the pages as images or install Poppler.',
+          'Unable to process this scanned PDF right now. Please upload the pages as PNG or JPG images instead.',
           503,
           'PDF_RENDER_UNAVAILABLE',
         );

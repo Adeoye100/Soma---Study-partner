@@ -6,7 +6,6 @@ import { Page1Studio } from './Page1Studio';
 import { Page2Analytics } from './Page2Analytics';
 import { Page3History } from './Page3History';
 import { Page4Library } from './Page4Library';
-import { Page5FocusRoom } from './Page5FocusRoom';
 import { DashboardView, UploadedFileRecord } from './types';
 import { ExamConfig, ExamResult, Question } from '../../types';
 import AppIcon from '../AppIcon';
@@ -14,6 +13,8 @@ import AppIcon from '../AppIcon';
 interface DashboardLayoutProps {
   user: User;
   history: ExamResult[];
+  activeView?: DashboardView;
+  onSelectView?: (view: DashboardView) => void;
   onExamStart: (questions: Question[], config: ExamConfig) => void;
   onViewResult: (result: ExamResult) => void;
   onClearHistory: () => void;
@@ -25,6 +26,8 @@ interface DashboardLayoutProps {
 export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   user,
   history,
+  activeView,
+  onSelectView,
   onExamStart,
   onViewResult,
   onClearHistory,
@@ -32,7 +35,14 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   onOpenProfileSettings,
   onOpenInfoModal,
 }) => {
-  const [currentView, setCurrentView] = useState<DashboardView>('studio');
+  const [internalView, setInternalView] = useState<DashboardView>('studio');
+  const currentView = activeView ?? internalView;
+  const setCurrentView = (next: DashboardView) => {
+    setInternalView(next);
+    if (onSelectView) {
+      onSelectView(next);
+    }
+  };
   const [studioVisitKey, setStudioVisitKey] = useState<number>(0);
   const [studioSeed, setStudioSeed] = useState<UploadedFileRecord | null>(null);
   const [collapsed, setCollapsed] = useState(false);
@@ -165,8 +175,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           )}
 
           {currentView === 'library' && <Page4Library />}
-
-          {currentView === 'focus' && <Page5FocusRoom />}
         </main>
       </div>
     </div>

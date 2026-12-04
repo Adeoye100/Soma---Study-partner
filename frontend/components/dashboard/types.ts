@@ -1,6 +1,6 @@
 import { ExamResult, Question, ExamConfig } from '../../types';
 
-export type DashboardView = 'studio' | 'analytics' | 'history' | 'library' | 'focus';
+export type DashboardView = 'studio' | 'analytics' | 'history' | 'library';
 
 export interface UploadedFileRecord {
   id: string;

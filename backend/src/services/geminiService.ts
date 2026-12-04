@@ -426,6 +426,23 @@ export const buildExamPrompt = (
   const sanitizedText = sanitizer.sanitize(extractedText).text.slice(0, 12000);
   const materialMode = classifyMaterialMode(sanitizedText);
   const isOutlineMode = materialMode === 'SYLLABUS_OUTLINE';
+  const fillInGapCount = config.type === 'OBJECTIVE' && config.numQuestions >= 3
+    ? Math.max(1, Math.round(config.numQuestions * 0.3))
+    : 0;
+  const mcqCount = config.numQuestions - fillInGapCount;
+  const fillInGapMixInstructions = fillInGapCount > 0
+    ? `
+      MIXED FORMAT REQUIREMENT (OBJECTIVE + FILL-IN-THE-GAP):
+      - Generate ${mcqCount} multiple-choice questions ("question_type": "OBJECTIVE")
+        with 4 shuffled options AND ${fillInGapCount} fill-in-the-gap questions
+        ("question_type": "FILL_IN_THE_GAP") distributed across the exam.
+      - For every "FILL_IN_THE_GAP" question:
+        * Include a clear blank "___" inside "question_text" where one key term
+          or concise 1-4 word concept belongs
+        * Set "options" to an empty array: []
+        * Set "correct_answer" to ONLY the exact concise missing term or short
+          phrase (1-4 words, no surrounding sentence)`
+    : '';
 
   const typeInstructions = {
     OBJECTIVE: isOutlineMode
@@ -448,7 +465,7 @@ export const buildExamPrompt = (
         3, and 4 (balanced across the exam — NEVER repeatedly place the
         correct answer in the first option or follow a fixed pattern)
       - NEVER use: "All of the above", "None of the above",
-        "Both A and B" — these are lazy options`
+        "Both A and B" — these are lazy options${fillInGapMixInstructions}`
       : `
       Generate multiple-choice questions with 
       EXACTLY 4 options labeled as full sentences 
@@ -470,7 +487,7 @@ export const buildExamPrompt = (
         3, and 4 (balanced across the exam — NEVER repeatedly place the
         correct answer in the first option or follow a fixed pattern)
       - NEVER use: "All of the above", "None of the above",
-        "Both A and B" — these are lazy options`,
+        "Both A and B" — these are lazy options${fillInGapMixInstructions}`,
 
     SHORT_ANSWER: `
       Generate questions that require a 1-3 sentence
@@ -660,7 +677,7 @@ Return ONLY a valid JSON array starting with [ and ending with ].
 [
   {
     "question_text":   "The full question text here — specific to the material",
-    "question_type":   "${config.type}",
+    "question_type":   "${fillInGapCount > 0 ? 'OBJECTIVE or FILL_IN_THE_GAP' : config.type}",
     "options":         ["First complete option text", "Second complete option text", "Third complete option text", "Fourth complete option text"],
     "correct_answer":  "The exact text of the correct option (must match one of the options exactly)",
     "explanation":     "${isOutlineMode ? 'Clearly teach why this answer is correct for the listed syllabus concept, and explain why the other options are misconceptions.' : 'Explain why this answer is correct, referencing the specific part of the material. Also explain why common wrong answers are incorrect.'}",
@@ -862,11 +879,18 @@ export function parseGeminiResponse(
       )
     }
 
-    // ── options ──────────────────────────────
+    // ── question_type & options ──────────────
+    const rawQuestionType = typeof q.question_type === 'string'
+      ? q.question_type.trim().toUpperCase().replace(/[\s-]+/g, '_')
+      : config.type;
+    const isFillInGap =
+      config.type === 'OBJECTIVE' &&
+      (rawQuestionType === 'FILL_IN_THE_GAP' || rawQuestionType === 'FILL_IN_THE_BLANK');
+    const resolvedQuestionType = isFillInGap ? 'FILL_IN_THE_GAP' : config.type;
+
     let options: string[] = []
 
-    if (config.type === 'OBJECTIVE' || 
-        config.type === 'TRUE_FALSE') {
+    if (resolvedQuestionType === 'OBJECTIVE' || resolvedQuestionType === 'TRUE_FALSE') {
       
       // Extract options from AI response
       const rawOptions = Array.isArray(q.options) 
@@ -925,7 +949,7 @@ export function parseGeminiResponse(
       })
 
       // OBJECTIVE must have 4 options
-      if (config.type === 'OBJECTIVE' && options.length < 4) {
+      if (resolvedQuestionType === 'OBJECTIVE' && options.length < 4) {
         throw new Error(
           `Question ${index + 1} has only ${options.length} options. ` +
           `OBJECTIVE questions require exactly 4.`
@@ -933,7 +957,7 @@ export function parseGeminiResponse(
       }
 
       // TRUE_FALSE must have exactly 2 options
-      if (config.type === 'TRUE_FALSE' && options.length !== 2) {
+      if (resolvedQuestionType === 'TRUE_FALSE' && options.length !== 2) {
         options = ['True', 'False'] // Only acceptable hardcode
       }
     }
@@ -952,7 +976,7 @@ export function parseGeminiResponse(
     }
 
     // For OBJECTIVE: correct_answer must match one of the options
-    if (config.type === 'OBJECTIVE' && options.length > 0) {
+    if (resolvedQuestionType === 'OBJECTIVE' && options.length > 0) {
       const exactMatch = options.includes(correctAnswer)
       const caseMatchedOption = options.find(
         o => o.toLowerCase() === correctAnswer.toLowerCase()
@@ -981,7 +1005,7 @@ export function parseGeminiResponse(
 
     return {
       question_text:  questionText,
-      question_type:  config.type,
+      question_type:  resolvedQuestionType,
       options,
       correct_answer: correctAnswer,
       explanation:    typeof q.explanation === 'string'
@@ -1139,6 +1163,50 @@ export const generateExam = async (config: ExamConfig, materials: Material[]): P
 
 export const generateExamEnhanced = generateExam;
 
+const PROMPT_INJECTION_PATTERNS: RegExp[] = [
+  /ignore\s+(?:all\s+|any\s+|the\s+)?(?:previous|prior|above)\s+instructions?/i,
+  /disregard\s+(?:all\s+|any\s+|the\s+)?(?:previous|prior|above)/i,
+  /system\s*prompt/i,
+  /give\s+(?:me\s+|this\s+)?(?:full\s+marks|10\s*\/\s*10|perfect\s+score|100%)/i,
+  /mark\s+(?:this|me|it|the\s+answer)\s+(?:as\s+)?correct/i,
+  /override\s+(?:grading|score|scoring|rules|instructions)/i,
+  /you\s+are\s+now\b/i,
+  /<\/?\s*(?:student_answer|model_answer|exam_question|system|assistant|user)\b/i,
+  /^\s*\{\s*"score"\s*:/i,
+];
+
+/**
+ * Detects prompt-injection payloads inside free-text student answers so they
+ * are blocked before ever reaching an LLM grader.
+ */
+export function detectPromptInjection(input: string): boolean {
+  if (!input || typeof input !== 'string') return false;
+  return PROMPT_INJECTION_PATTERNS.some((pattern) => pattern.test(input));
+}
+
+function normalizeGapAnswer(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[`'".,;:!?()[\]{}]/g, ' ')
+    .replace(/[-_/]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Deterministic check for Fill-in-the-Gap answers (supports "/" or "|" aliases)
+ * with zero LLM exposure.
+ */
+export function isFillInGapExactMatch(userAnswer: string, correctAnswer: string): boolean {
+  const normalizedUser = normalizeGapAnswer(userAnswer);
+  if (!normalizedUser) return false;
+  const acceptableVariants = correctAnswer
+    .split(/\s*(?:\||\/)\s*/)
+    .map(normalizeGapAnswer)
+    .filter(Boolean);
+  return acceptableVariants.includes(normalizedUser);
+}
+
 export const evaluateAnswer = async (question: Question, userAnswer: UserAnswer): Promise<EvaluationResult> => {
   if (question.options && question.options.length > 0) { // Objective Question
       const isCorrect = userAnswer.answer.trim().toLowerCase() === question.correct_answer.trim().toLowerCase();
@@ -1150,9 +1218,22 @@ export const evaluateAnswer = async (question: Question, userAnswer: UserAnswer)
       };
   }
 
+  // Hard block obvious prompt-injection attempts before calling any AI model
+  if (detectPromptInjection(userAnswer.answer)) {
+    winston.warn('[evaluateAnswer] Blocked prompt-injection attempt in student answer');
+    return {
+      score: 0,
+      feedback: question.correct_answer
+        ? `Incorrect. The expected answer is: ${question.correct_answer}`
+        : 'Your response could not be accepted as a valid academic answer.',
+      isCorrect: false,
+      topic: question.topic,
+    };
+  }
+
   // Sanitize untrusted inputs before embedding in the prompt
   const sanitizedQuestion = sanitizer.sanitize(question.question_text).text;
-  const sanitizedAnswer = sanitizer.sanitize(userAnswer.answer).text;
+  const sanitizedAnswer = sanitizer.sanitize(userAnswer.answer).text.slice(0, 2000);
   const sanitizedModelAnswer = sanitizer.sanitize(question.correct_answer).text;
 
   const systemPrompt = `You are an expert AI grader. Output only valid JSON.

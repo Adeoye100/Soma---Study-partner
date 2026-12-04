@@ -8,12 +8,26 @@ interface AuthContextValue {
   session: Session | null;
   user: User | null;
   loading: boolean;
+  updateDisplayName: (newName: string) => Promise<void>;
+}
+
+const DISPLAY_NAME_STORAGE_PREFIX = 'somma_display_name_';
+
+function loadStoredDisplayName(userId?: string): string | null {
+  if (!userId) return null;
+  try {
+    const val = localStorage.getItem(`${DISPLAY_NAME_STORAGE_PREFIX}${userId}`);
+    return val && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
 }
 
 const AuthContext = createContext<AuthContextValue>({
   session: null,
   user: null,
   loading: true,
+  updateDisplayName: async () => {},
 });
 
 interface AuthProviderProps {
@@ -90,12 +104,17 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     };
   }, []);
 
+  const [displayNameOverrides, setDisplayNameOverrides] = useState<Record<string, string>>({});
+
+  const activeUserId = (clerkSignedIn && clerkUser?.id) || supabaseUser?.id || '';
+  const storedDisplayName = displayNameOverrides[activeUserId] || loadStoredDisplayName(activeUserId);
+
   const mappedClerkUser: User | null = (clerkSignedIn && clerkUser)
     ? ({
         id: clerkUser.id,
         email: clerkUser.primaryEmailAddress?.emailAddress || clerkUser.username || 'user@somma.app',
         user_metadata: {
-          full_name: clerkUser.fullName || clerkUser.firstName || 'Learner',
+          full_name: storedDisplayName || clerkUser.fullName || clerkUser.firstName || 'Learner',
           avatar_url: clerkUser.imageUrl || '',
         },
         app_metadata: { provider: 'clerk' },
@@ -114,6 +133,39 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       } as unknown as Session)
     : null;
 
+  const updateDisplayName = useCallback(async (rawName: string): Promise<void> => {
+    const trimmed = rawName.trim().replace(/\s+/g, ' ');
+    if (trimmed.length < 2 || trimmed.length > 60) {
+      throw new Error('Display name must be between 2 and 60 characters.');
+    }
+
+    const targetUserId = (clerkSignedIn && clerkUser?.id) || supabaseUser?.id;
+    if (targetUserId) {
+      try {
+        localStorage.setItem(`${DISPLAY_NAME_STORAGE_PREFIX}${targetUserId}`, trimmed);
+      } catch {
+        // ignore storage quota errors
+      }
+      setDisplayNameOverrides((prev) => ({ ...prev, [targetUserId]: trimmed }));
+    }
+
+    if (clerkSignedIn && clerkUser && typeof clerkUser.update === 'function') {
+      const [firstName, ...rest] = trimmed.split(' ');
+      const lastName = rest.join(' ');
+      try {
+        await clerkUser.update({ firstName, lastName });
+      } catch {
+        // Keep local override active if Clerk profile editing is disabled on the instance
+      }
+    } else if (supabaseUser) {
+      try {
+        await supabase.auth.updateUser({ data: { full_name: trimmed } });
+      } catch {
+        // Keep local override active if offline
+      }
+    }
+  }, [clerkSignedIn, clerkUser, supabaseUser]);
+
   const [clerkLoadTimedOut, setClerkLoadTimedOut] = useState(false);
 
   useEffect(() => {
@@ -128,12 +180,22 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     return () => window.clearTimeout(timer);
   }, [clerkLoaded]);
 
-  const effectiveUser = mappedClerkUser || supabaseUser;
+  const effectiveSupabaseUser: User | null = supabaseUser
+    ? ({
+        ...supabaseUser,
+        user_metadata: {
+          ...supabaseUser.user_metadata,
+          full_name: storedDisplayName || supabaseUser.user_metadata?.full_name || supabaseUser.email?.split('@')[0] || 'Learner',
+        },
+      } as User)
+    : null;
+
+  const effectiveUser = mappedClerkUser || effectiveSupabaseUser;
   const effectiveSession = mappedClerkSession || supabaseSession;
   const effectiveLoading = (!clerkLoaded && !clerkLoadTimedOut) || (supabaseLoading && !clerkSignedIn);
 
   return (
-    <AuthContext.Provider value={{ session: effectiveSession, user: effectiveUser, loading: effectiveLoading }}>
+    <AuthContext.Provider value={{ session: effectiveSession, user: effectiveUser, loading: effectiveLoading, updateDisplayName }}>
       {children}
     </AuthContext.Provider>
   );

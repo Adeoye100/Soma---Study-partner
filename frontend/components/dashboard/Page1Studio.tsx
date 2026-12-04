@@ -17,6 +17,7 @@ import {
 import { ExamConfig, ExamType, Difficulty, TimeIntensity, Material, Question } from '../../types';
 import { generateExam, getDailyExamQuota, DailyExamQuota } from '../../services/geminiService';
 import { extractDocumentWithMeta } from '../../utils/extractText';
+import { toUserFriendlyError } from '../../utils/errorMessages';
 import { UploadedFileRecord } from './types';
 import Loader from '../Loader';
 
@@ -286,9 +287,8 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
             // ignore local history persistence errors
           }
         } catch (err) {
-          console.error(`[Page1Studio] File extraction failed for ${file.name}:`, err);
-          const reason = err instanceof Error && err.message ? err.message : 'Unexpected extraction error';
-          errors.push(`Failed to extract text from ${file.name}: ${reason}`);
+          const reason = toUserFriendlyError(err, 'Unable to read this file. Please try another file.');
+          errors.push(`${file.name}: ${reason}`);
         }
       }
     } finally {
@@ -345,7 +345,9 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
       }
       onExamStart(generatedQuestions, finalConfig);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Exam generation encountered an unexpected error.');
+      setErrorMessage(
+        toUserFriendlyError(err, 'Unable to generate your exam right now. Please try again in a moment.')
+      );
       setIsLoading(false);
     }
   };
@@ -603,7 +605,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                 onChange={(e) => setConfig(prev => ({ ...prev, type: e.target.value as ExamType }))}
                 className="bg-surface-2 border border-border text-text-1 p-2 focus:outline-none focus:border-foreground"
               >
-                <option value={ExamType.OBJECTIVE}>Multiple Choice</option>
+                <option value={ExamType.OBJECTIVE}>Multiple Choice &amp; Fill-in-the-Gap</option>
                 <option value={ExamType.SHORT_ANSWER}>Short Answer</option>
                 <option value={ExamType.ESSAY}>Essay / Long Form</option>
               </select>

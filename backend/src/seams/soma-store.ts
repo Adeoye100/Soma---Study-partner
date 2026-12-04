@@ -36,7 +36,7 @@ export interface QuestionRow {
   exam_id: string;
   user_id: string;
   question_text: string;
-  question_type: 'OBJECTIVE' | 'SHORT_ANSWER' | 'ESSAY' | 'TRUE_FALSE';
+  question_type: 'OBJECTIVE' | 'FILL_IN_THE_GAP' | 'SHORT_ANSWER' | 'ESSAY' | 'TRUE_FALSE';
   options: string[];
   correct_answer: string;
   explanation?: string;

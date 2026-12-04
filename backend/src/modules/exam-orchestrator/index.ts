@@ -27,6 +27,7 @@ import {
   ExamSessionRow,
   Page,
 } from '@/seams/soma-store';
+import { detectPromptInjection, isFillInGapExactMatch } from '@/services/geminiService';
 import { logger } from '@/shared/utils/logger';
 
 // ── Re-exported from geminiService shape ──────────────────────────────────────
@@ -289,6 +290,7 @@ export class ExamOrchestrator {
         const qType = (q.question_type ?? q.type ?? storedQ?.question_type ?? 'OBJECTIVE').toUpperCase();
         const correctAnswer = (q.correct_answer ?? q.correctAnswer ?? storedQ?.correct_answer ?? '').trim();
         const explanation = (storedQ?.explanation ?? '').trim();
+        const maxPoints = q.points ?? 10;
 
         // Objective / True-False: direct comparison — no AI call when an answer key exists.
         // If the answer key is missing (e.g., dev server restarted), fall through to AI evaluation
@@ -299,7 +301,7 @@ export class ExamOrchestrator {
           return {
             questionId: q.id,
             isCorrect,
-            score: isCorrect ? (q.points ?? 10) : 0,
+            score: isCorrect ? maxPoints : 0,
             userAnswer,
             correctAnswer,
             feedback: isCorrect
@@ -307,6 +309,56 @@ export class ExamOrchestrator {
               : `Incorrect. The correct answer is: ${correctAnswer}${explanation ? ` — ${explanation}` : ''}`,
             topic: q.topic ?? storedQ?.topic ?? 'General',
           };
+        }
+
+        // Fill-in-the-Gap: length-capped, deterministic match first, prompt-injection guarded
+        if (qType === 'FILL_IN_THE_GAP') {
+          const boundedAnswer = userAnswer.trim().slice(0, 200);
+          const isBlank = !boundedAnswer || boundedAnswer.toLowerCase() === 'no answer provided.';
+
+          if (isBlank) {
+            return {
+              questionId: q.id,
+              isCorrect: false,
+              score: 0,
+              userAnswer: boundedAnswer,
+              correctAnswer,
+              feedback: correctAnswer
+                ? `Incorrect. The expected answer is: ${correctAnswer}${explanation ? ` — ${explanation}` : ''}`
+                : 'No answer provided.',
+              topic: q.topic ?? storedQ?.topic ?? 'General',
+            };
+          }
+
+          if (correctAnswer.length > 0 && isFillInGapExactMatch(boundedAnswer, correctAnswer)) {
+            return {
+              questionId: q.id,
+              isCorrect: true,
+              score: maxPoints,
+              userAnswer: boundedAnswer,
+              correctAnswer,
+              feedback: explanation ? `Correct! ${explanation}` : 'Correct!',
+              topic: q.topic ?? storedQ?.topic ?? 'General',
+            };
+          }
+
+          if (detectPromptInjection(boundedAnswer)) {
+            logger.warn('[ExamOrchestrator] Blocked prompt-injection attempt in fill-in-the-gap answer', {
+              examId: input.examId,
+              questionId: q.id,
+            });
+            return {
+              questionId: q.id,
+              isCorrect: false,
+              score: 0,
+              userAnswer: boundedAnswer,
+              correctAnswer,
+              feedback: correctAnswer
+                ? `Incorrect. The expected answer is: ${correctAnswer}${explanation ? ` — ${explanation}` : ''}`
+                : 'Your answer did not match the expected term.',
+              topic: q.topic ?? storedQ?.topic ?? 'General',
+            };
+          }
         }
 
         // Short-answer / Essay: AI evaluation

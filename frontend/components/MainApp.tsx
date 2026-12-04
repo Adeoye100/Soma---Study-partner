@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { User } from '@supabase/supabase-js';
 import ExamScreen from './ExamScreen';
 import InfoModal from './InfoModal';
@@ -6,6 +6,9 @@ import ResultsScreen from './ResultsScreen';
 import { Question, ExamConfig, ExamResult } from '../types';
 import ProfileSettingsModal from './ProfileSettingsModal';
 import DashboardLayout from './dashboard/DashboardLayout';
+import { DashboardView } from './dashboard/types';
+import { useAuth } from '../context/AuthContext';
+import { computeActiveStudyStreak } from '../utils/studyStreak';
 
 type AppState = 'setup' | 'exam' | 'results';
 
@@ -16,7 +19,9 @@ interface MainAppProps {
 }
 
 const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => {
+  const { updateDisplayName } = useAuth();
   const [appState, setAppState] = useState<AppState>('setup');
+  const [dashboardView, setDashboardView] = useState<DashboardView>('studio');
   const [questions, setQuestions] = useState<Question[]>([]);
   const [examConfig, setExamConfig] = useState<ExamConfig | null>(null);
   const [currentResult, setCurrentResult] = useState<ExamResult | null>(null);
@@ -94,6 +99,17 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
     setShowProfileSettingsModal(true);
   }, []);
 
+  const activeStreak = useMemo(
+    () => computeActiveStudyStreak(examHistory),
+    [examHistory, showProfileSettingsModal]
+  );
+
+  const handleNavigateToAnalytics = useCallback(() => {
+    setShowProfileSettingsModal(false);
+    setAppState('setup');
+    setDashboardView('analytics');
+  }, []);
+
   if (appState === 'exam' && examConfig) {
     return (
       <div className="min-h-screen bg-base text-text-1">
@@ -118,11 +134,16 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
           user={user}
           onClose={() => setShowProfileSettingsModal(false)}
           onAvatarUpdate={onAvatarUpdate}
+          onDisplayNameUpdate={updateDisplayName}
+          streakDays={activeStreak}
+          onNavigateToAnalytics={handleNavigateToAnalytics}
         />
       )}
       <DashboardLayout
         user={user}
         history={examHistory}
+        activeView={dashboardView}
+        onSelectView={setDashboardView}
         onExamStart={handleExamStart}
         onViewResult={handleViewHistoryResult}
         onClearHistory={handleClearHistory}

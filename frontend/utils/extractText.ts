@@ -1,4 +1,5 @@
 import { getAuthToken } from '../services/authToken';
+import { toUserFriendlyError } from './errorMessages';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
@@ -27,19 +28,25 @@ export async function extractDocumentWithMeta(
   const formData = new FormData();
   formData.append('file', file);
 
-  const response = await fetch(`${API_BASE_URL}/api/documents/extract-text`, {
-    method: 'POST',
-    headers,
-    body: formData,
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}/api/documents/extract-text`, {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+  } catch {
+    throw new Error('Unable to upload this file right now. Please check your connection and try again.');
+  }
 
   if (!response.ok) {
     const errBody = await response.json().catch(() => ({}));
+    const rawError = errBody.error || errBody.message || errBody.detail || '';
     throw new Error(
-      errBody.error ||
-      errBody.message ||
-      errBody.detail ||
-      `File extraction failed (${response.status})`
+      toUserFriendlyError(
+        rawError,
+        'Unable to extract text from this file. Please try another file or a clearer image.'
+      )
     );
   }
 

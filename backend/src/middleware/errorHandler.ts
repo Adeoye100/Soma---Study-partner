@@ -31,16 +31,21 @@ export const errorHandler = (
 ): void => {
   // Set default error properties
   const statusCode = error.statusCode || 500;
-  const message = error.message || 'Internal server error';
+  const rawMessage = error.message || 'Internal server error';
   const code = error.code || 'INTERNAL_ERROR';
   const details = error.details;
+  const isSafeClientError = statusCode >= 400 && statusCode < 500 && Boolean(error.isOperational);
+  const clientMessage = isSafeClientError
+    ? rawMessage
+    : statusCode >= 500
+      ? 'Something went wrong on our end. Please try again shortly.'
+      : 'Your request could not be completed. Please review your input and try again.';
 
-  // Create error response
+  // Create sanitized error response for the client (no stack traces or internal details)
   const errorResponse: ErrorResponse = {
     error: getErrorName(statusCode),
-    message,
+    message: clientMessage,
     code,
-    details,
     timestamp: new Date().toISOString(),
     path: req.path,
     method: req.method
@@ -51,16 +56,19 @@ export const errorHandler = (
     errorResponse.requestId = req.headers['x-request-id'] as string;
   }
 
-  // Log error details
+  // Log full verbose technical error details server-side ONLY
   if (statusCode >= 500) {
-    // Server errors - log full stack trace
     logger.error('Server Error:', {
-      error: error,
+      error: {
+        name: error.name,
+        message: rawMessage,
+        stack: error.stack,
+        code,
+        details,
+      },
       request: {
         method: req.method,
         url: req.url,
-        headers: req.headers,
-        body: req.body,
         params: req.params,
         query: req.query,
         ip: req.ip,
@@ -69,13 +77,13 @@ export const errorHandler = (
       response: errorResponse
     });
   } else if (statusCode >= 400) {
-    // Client errors - log basic info
     logger.warn('Client Error:', {
       error: {
         name: error.name,
-        message: error.message,
+        message: rawMessage,
         statusCode,
-        code
+        code,
+        details,
       },
       request: {
         method: req.method,
@@ -86,7 +94,7 @@ export const errorHandler = (
     });
   }
 
-  // Send error response
+  // Send sanitized error response
   res.status(statusCode).json(errorResponse);
 };
 

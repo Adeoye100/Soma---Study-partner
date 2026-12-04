@@ -75,15 +75,22 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish }) 
       }));
       syncPinnedQuestionAnswers(hydratedQuestions, evaluations);
       onFinish({ questions: hydratedQuestions, userAnswers, evaluations, timeTaken, config });
-    } catch (error) {
-      console.error('[ExamScreen] Evaluation failed:', error);
-      // Fallback: finish with empty evaluations so the UI doesn't hang
-      const fallbackEvals = questions.map(q => ({ score: 0, feedback: 'Evaluation failed', isCorrect: false, topic: q.topic || 'General' }));
+    } catch {
+      // Fallback: finish with safe, non-technical feedback so the UI never hangs
+      const fallbackEvals = questions.map(q => ({
+        score: 0,
+        feedback: 'Unable to grade this question right now. Please try again later.',
+        isCorrect: false,
+        topic: q.topic || 'General',
+      }));
       onFinish({ questions, userAnswers, evaluations: fallbackEvals, timeTaken, config });
     }
   }, [questions, userAnswers, totalTime, timeLeft, onFinish, config]);
 
   const currentQuestion = questions[currentQuestionIndex];
+  const isFillInGap =
+    currentQuestion.questionType === 'FILL_IN_THE_GAP' ||
+    (config.type === ExamType.OBJECTIVE && (!currentQuestion.options || currentQuestion.options.length === 0));
   const progress = ((currentQuestionIndex + 1) / questions.length) * 100;
   const minutes = Math.floor(timeLeft / 60);
   const seconds = timeLeft % 60;
@@ -101,9 +108,16 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish }) 
         <ShaderBackground><div className="p-4 sm:p-6 md:p-8 text-card-foreground">
             {/* Header */}
             <div className="flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-center mb-6 border-b border-border pb-4 transition-colors duration-200">
-                <h2 className="text-lg sm:text-xl font-bold text-primary transition-colors duration-200">
-                    Q{currentQuestionIndex + 1}/{questions.length}
-                </h2>
+                <div className="flex items-center gap-2.5">
+                    <h2 className="text-lg sm:text-xl font-bold text-primary transition-colors duration-200">
+                        Q{currentQuestionIndex + 1}/{questions.length}
+                    </h2>
+                    {isFillInGap && (
+                        <span className="px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider border border-border bg-muted text-muted-foreground">
+                            [Fill in the Gap]
+                        </span>
+                    )}
+                </div>
                 <div className="text-xl sm:text-2xl font-mono font-semibold text-foreground transition-colors duration-200" role="timer">
                     {minutes.toString().padStart(2, '0')}:{seconds.toString().padStart(2, '0')}
                 </div>
@@ -126,13 +140,37 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish }) 
 
             {/* Answer Area */}
             <div className="space-y-3 sm:space-y-4">
-              {config.type === ExamType.OBJECTIVE && currentQuestion.options && (
+              {config.type === ExamType.OBJECTIVE && !isFillInGap && currentQuestion.options && (
                   currentQuestion.options.map((option, index) => (
                       <label key={index} className="flex items-start sm:items-center p-3 sm:p-4 rounded-lg border border-border bg-card text-card-foreground cursor-pointer hover:bg-muted/50 has-[:checked]:bg-accent has-[:checked]:border-primary has-[:checked]:ring-1 has-[:checked]:ring-primary transition-colors duration-200">
                           <input type="radio" name={`q_${currentQuestionIndex}`} value={option} checked={userAnswers[currentQuestionIndex] === option} onChange={(e) => handleAnswerChange(e.target.value)} className="h-4 w-4 flex-shrink-0 accent-primary text-primary border-input focus:ring-ring mt-1 transition-colors duration-200" />
                           <span className="ml-3 text-sm sm:text-base text-card-foreground transition-colors duration-200">{option}</span>
                       </label>
                   ))
+              )}
+              {isFillInGap && (
+                  <div className="flex flex-col gap-2">
+                      <label htmlFor={`gap_${currentQuestionIndex}`} className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
+                          Fill in the blank
+                      </label>
+                      <input
+                          id={`gap_${currentQuestionIndex}`}
+                          type="text"
+                          maxLength={200}
+                          autoComplete="off"
+                          value={userAnswers[currentQuestionIndex]}
+                          onChange={(e) => handleAnswerChange(e.target.value)}
+                          data-gramm="false"
+                          data-gramm_editor="false"
+                          data-enable-grammarly="false"
+                          spellCheck={false}
+                          placeholder="Type the missing term or short phrase..."
+                          className="block w-full rounded-md border border-input bg-background py-2.5 px-3 text-sm sm:text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-ring transition-colors duration-200"
+                      />
+                      <span className="text-[11px] font-mono text-muted-foreground">
+                          Enter the missing word or concise phrase ({userAnswers[currentQuestionIndex].length}/200).
+                      </span>
+                  </div>
               )}
               {config.type === ExamType.SHORT_ANSWER && (
                   <input type="text" value={userAnswers[currentQuestionIndex]} onChange={(e) => handleAnswerChange(e.target.value)} data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" spellCheck={false} placeholder="Your answer..." className="block w-full rounded-md border border-input bg-background py-2 px-3 text-sm sm:text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-ring transition-colors duration-200"/>

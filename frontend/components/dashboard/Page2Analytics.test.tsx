@@ -47,7 +47,7 @@ describe('Page2Analytics real-data telemetry', () => {
     expect(screen.queryByText(/Data Structures/i)).not.toBeInTheDocument();
   });
 
-  it('aggregates real local history, backend exam history, uploaded materials, and focus sessions', async () => {
+  it('aggregates real local history, backend exam history, and uploaded materials', async () => {
     const todayIso = new Date().toISOString();
 
     localStorage.setItem(
@@ -62,19 +62,6 @@ describe('Page2Analytics real-data telemetry', () => {
           contentSnippet: 'Introduction to OOP',
           fullContent: 'Introduction to OOP',
           method: 'gemini-vision-ocr',
-        },
-      ])
-    );
-
-    localStorage.setItem(
-      'soma_focus_sessions',
-      JSON.stringify([
-        {
-          id: 'focus-1',
-          completedAt: todayIso,
-          durationSeconds: 1500,
-          mode: 'focus',
-          goal: 'Review Polymorphism',
         },
       ])
     );
@@ -136,10 +123,9 @@ describe('Page2Analytics real-data telemetry', () => {
     expect(screen.getAllByText(/Across 2 completed exams/i).length).toBeGreaterThanOrEqual(1);
     // Active today = 1 Day Active Streak
     expect(screen.getByText(/1 Day Active Streak/i)).toBeInTheDocument();
-    // Activity timeline includes real exam, uploaded file, and focus session
+    // Activity timeline includes real exam and uploaded file
     expect(screen.getByText(/Completed "OOP Foundations Exam"/i)).toBeInTheDocument();
     expect(screen.getByText(/Completed "Operating Systems Midterm"/i)).toBeInTheDocument();
     expect(screen.getByText(/Uploaded study material "OOP_Outline\.jpeg"/i)).toBeInTheDocument();
-    expect(screen.getByText(/Deep Focus: Review Polymorphism/i)).toBeInTheDocument();
   });
 });

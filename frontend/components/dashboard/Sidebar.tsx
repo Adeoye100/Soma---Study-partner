@@ -3,15 +3,12 @@ import { User } from '@supabase/supabase-js';
 import {
   BookOpen,
   BarChart3,
-  Clock,
   Layers,
-  Timer,
   ChevronLeft,
   ChevronRight,
   LogOut,
   HelpCircle,
-  FolderArchive,
-  Compass
+  FolderArchive
 } from 'lucide-react';
 import { DashboardView } from './types';
 import ThemeToggle from '../ThemeToggle';
@@ -59,11 +56,6 @@ const SUGGESTED_NAV_ITEMS: NavItem[] = [
     id: 'library',
     label: 'Knowledge Vault',
     icon: Layers,
-  },
-  {
-    id: 'focus',
-    label: 'Focus Room',
-    icon: Timer,
   },
 ];
 

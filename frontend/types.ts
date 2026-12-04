@@ -43,6 +43,7 @@ export interface Question {
   id?: string;
   examId?: string;
   question: string;
+  questionType?: string;
   options?: string[];
   correctAnswer: string;
   topic: string;
