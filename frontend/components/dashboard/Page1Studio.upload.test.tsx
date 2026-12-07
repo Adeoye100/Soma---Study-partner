@@ -265,4 +265,57 @@ describe('Page1Studio file upload (Clerk-authenticated user)', () => {
 
     expect(await screen.findByText(/Topic outline detected/i)).toBeInTheDocument();
   });
+
+  it('enforces a maximum of 3 study materials at a time', async () => {
+    fetchSpy.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/exam/quota')) {
+        return new Response(
+          JSON.stringify({ success: true, quota: { limit: 3, used: 0, remaining: 3, isUnlimited: false } }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            text: 'Detailed study notes covering core concepts and examples for exam preparation.',
+            method: 'plain-text',
+            confidence: 1,
+            pages: 1,
+            warnings: [],
+            processingTimeMs: 40,
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    render(
+      <Page1Studio
+        user={clerkMappedUser}
+        onExamStart={vi.fn()}
+      />
+    );
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const files = [
+      new File(['notes 1'], 'chapter1.txt', { type: 'text/plain' }),
+      new File(['notes 2'], 'chapter2.txt', { type: 'text/plain' }),
+      new File(['notes 3'], 'chapter3.txt', { type: 'text/plain' }),
+      new File(['notes 4'], 'chapter4.txt', { type: 'text/plain' }),
+    ];
+
+    fireEvent.change(fileInput, { target: { files } });
+
+    expect(await screen.findByText(/You can attach up to 3 study materials at a time/i)).toBeInTheDocument();
+    expect(screen.getByText('chapter1.txt')).toBeInTheDocument();
+    expect(screen.getByText('chapter2.txt')).toBeInTheDocument();
+    expect(screen.getByText('chapter3.txt')).toBeInTheDocument();
+    expect(screen.queryByText('chapter4.txt')).not.toBeInTheDocument();
+    expect(screen.getByText('3/3 files')).toBeInTheDocument();
+
+    const extractCalls = fetchSpy.mock.calls.filter(([u]) => String(u).includes('/api/documents/extract-text'));
+    expect(extractCalls).toHaveLength(3);
+  });
 });

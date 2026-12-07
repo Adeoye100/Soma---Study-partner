@@ -12,6 +12,7 @@ import PasswordStrengthIndicator, { PasswordValidationState } from './PasswordSt
 import ShaderBackground from './ShaderBackground';
 import InfoModal from './InfoModal';
 import { getUserAvatarUrl } from '../utils/avatar';
+import { humanizeError } from '../utils/errorMessages';
 
 const LoginScreen: React.FC = () => {
   const location = useLocation();
@@ -106,22 +107,20 @@ const LoginScreen: React.FC = () => {
 
   const submitCredentials = async () => {
     const handleAuthError = (error: any) => {
-      console.error('Auth error:', error);
-
-      if (error.code === 'RATE_LIMITED') {
-        setError('Too many requests. Please wait a moment and try again.');
-      } else if (isLogin && error.code === 'INVALID_CREDENTIALS') {
-        setError('Invalid email or password. Please check your credentials and try again.');
-      } else if (!isLogin && error.code === 'USER_ALREADY_EXISTS') {
-        setError('This email is already in use. Please try logging in instead.');
-      } else if (error.code === 'EMAIL_NOT_CONFIRMED') {
-        setError('Please check your email and click the confirmation link before signing in.');
-      } else if (error.code === 'WEAK_PASSWORD') {
-        setError('Password must be at least 8 characters long.');
-      } else if (error.code === 'INVALID_EMAIL') {
+      if (error?.code === 'RATE_LIMITED') {
+        setError('You are trying a little too fast. Wait a moment and try again.');
+      } else if (isLogin && error?.code === 'INVALID_CREDENTIALS') {
+        setError('That email or password does not match our records. Please try again.');
+      } else if (!isLogin && error?.code === 'USER_ALREADY_EXISTS') {
+        setError('An account with that email already exists. Try signing in instead.');
+      } else if (error?.code === 'EMAIL_NOT_CONFIRMED') {
+        setError('Please open the confirmation link in your email before signing in.');
+      } else if (error?.code === 'WEAK_PASSWORD') {
+        setError('Use a password with at least 8 characters.');
+      } else if (error?.code === 'INVALID_EMAIL') {
         setError('Please enter a valid email address.');
       } else {
-        setError(error.message || 'An unexpected error occurred. Please try again.');
+        setError(humanizeError(error, isLogin ? 'auth_signin' : 'auth_signup'));
       }
     };
 
@@ -170,9 +169,7 @@ const LoginScreen: React.FC = () => {
     try {
       setError('Google sign-in is currently not available. Please use email and password to sign in.');
     } catch (err: any) {
-      setError(
-        err.error_description || err.message || 'Failed to sign in with Google. Please try again.'
-      );
+      setError(humanizeError(err, 'auth_signin'));
     } finally {
       setLoading(false);
     }

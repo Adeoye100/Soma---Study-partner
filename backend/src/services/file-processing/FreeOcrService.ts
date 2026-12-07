@@ -381,7 +381,7 @@ export class FreeOcrService {
       } catch (ppmErr: any) {
         logger.error('[FreeOcrService] pdftoppm failed for scanned PDF', { error: ppmErr?.message });
         throw new OcrOperationalError(
-          'Unable to process this scanned PDF right now. Please upload the pages as PNG or JPG images instead.',
+          'We cannot read that scanned PDF right now. Upload the pages as PNG or JPG photos instead.',
           503,
           'PDF_RENDER_UNAVAILABLE',
         );
@@ -389,7 +389,7 @@ export class FreeOcrService {
 
       if (!convertedImages.length) {
         throw new OcrOperationalError(
-          'Scanned PDF OCR could not render any pages. Please upload a clearer scan or upload the pages as images.',
+          'We could not open the pages in that PDF. Try saving the pages as PNG or JPG images and uploading them.',
           422,
           'PDF_RENDER_EMPTY',
         );
@@ -442,7 +442,7 @@ export class FreeOcrService {
       const sanitized = this.sanitizer.sanitize(combinedText);
       if (sanitized.text.replace(/\s+/g, '').length < 10) {
         throw new OcrOperationalError(
-          'Could not detect readable text in this scanned PDF. Please upload a clearer scan or higher-resolution pages.',
+          'We could not find readable text in that scanned PDF. Try a clearer scan or sharper page photos.',
           422,
           'LOW_TEXT_YIELD',
         );
@@ -512,7 +512,7 @@ export class FreeOcrService {
       const sanitized = this.sanitizer.sanitize(ocrResult.text);
       if (sanitized.text.replace(/\s+/g, '').length < 10) {
         throw new OcrOperationalError(
-          'Could not detect readable text in this image or scanned PDF. Please upload a clearer scan or higher-resolution photo.',
+          'We could not read any text in that image. Try a brighter, sharper photo.',
           422,
           'LOW_TEXT_YIELD',
         );

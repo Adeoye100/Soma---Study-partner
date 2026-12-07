@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import winston from 'winston';
+import { logger } from '@/shared/utils/logger';
 
 export interface ValidationRule {
   field: string;
@@ -29,11 +29,6 @@ export interface ValidationError {
  */
 export class RequestValidator {
   private options: RequestValidationOptions;
-  private logger = winston.createLogger({
-    level: 'info',
-    format: winston.format.simple(),
-    transports: [new winston.transports.Console()]
-  });
 
   constructor(options: RequestValidationOptions) {
     this.options = options;
@@ -70,7 +65,7 @@ export class RequestValidator {
     
     if (typeof content === 'string') {
       // Check for repeated characters
-      if (/(.)\1{10,}/.test(content)) {
+      if (/(.)\1{20,}/.test(content)) {
         reasons.push('excessive_repeated_characters');
       }
       
@@ -82,17 +77,6 @@ export class RequestValidator {
       // Check for very long content that might be abuse
       if (content.length > 10000) {
         reasons.push('content_too_long');
-      }
-    }
-    
-    // Check for object with suspicious patterns
-    if (typeof content === 'object' && content !== null) {
-      const contentStr = JSON.stringify(content);
-      
-      // Check for repeated patterns in JSON
-      const repeatedPatterns = contentStr.match(/"[^"]*"\s*:\s*"[^"]*"\s*,\s*"[^"]*"\s*:\s*"[^"]*"/g);
-      if (repeatedPatterns && repeatedPatterns.length > 5) {
-        reasons.push('excessive_repeated_patterns');
       }
     }
     
@@ -113,28 +97,31 @@ export class RequestValidator {
     if (this.isEmptyContent(JSON.stringify(content))) {
       errors.push({
         field: 'content',
-        message: 'Request content cannot be empty. Please provide meaningful input.',
+        message: 'Please add a topic or attach study notes before continuing.',
         value: content,
         code: 'EMPTY_CONTENT'
       });
       return { valid: false, errors };
     }
     
-    // Analyze for suspicious patterns
-    const analysis = this.analyzeContent(content);
-    if (analysis.suspicious) {
-      errors.push({
-        field: 'content',
-        message: `Request content appears suspicious: ${analysis.reasons.join(', ')}`,
-        value: content,
-        code: 'SUSPICIOUS_CONTENT'
-      });
-    }
-    
-    // Validate individual fields if rules are provided
+    // Validate individual fields first so specific field errors take priority
     if (this.options.rules && Array.isArray(this.options.rules)) {
       const validationErrors = this.validateFields(content, this.options.rules);
       errors.push(...validationErrors);
+    }
+
+    // Analyze for suspicious patterns
+    const analysis = this.analyzeContent(content);
+    if (analysis.suspicious) {
+      logger.warn('[requestValidation] Suspicious content detected', {
+        reasons: analysis.reasons,
+      });
+      errors.push({
+        field: 'content',
+        message: 'Part of that text could not be accepted. Please remove any code or special markup and try again.',
+        value: content,
+        code: 'SUSPICIOUS_CONTENT'
+      });
     }
     
     // Sanitize content if requested and no errors
@@ -264,30 +251,32 @@ export class RequestValidator {
     details: ValidationError[];
   } {
     const primaryError = errors[0];
-    const errorMessages = {
-      EMPTY_CONTENT: 'Request content cannot be empty. Please provide meaningful input.',
-      SUSPICIOUS_CONTENT: 'Request content appears to be invalid or suspicious.',
-      REQUIRED_FIELD_MISSING: 'Required fields are missing from the request.',
-      MIN_LENGTH_VIOLATION: 'One or more fields are too short.',
-      MAX_LENGTH_VIOLATION: 'One or more fields exceed maximum length.',
-      PATTERN_VIOLATION: 'One or more fields have invalid format.',
-      CUSTOM_VALIDATION_FAILED: 'One or more fields failed custom validation.'
+    const errorMessages: Record<string, string> = {
+      EMPTY_CONTENT: 'Please add a topic or attach study notes before continuing.',
+      SUSPICIOUS_CONTENT: 'Part of that text could not be accepted. Please remove any code or special markup and try again.',
+      REQUIRED_FIELD_MISSING: 'Please fill in all required fields before continuing.',
+      MIN_LENGTH_VIOLATION: 'Some of your input is too short. Please add a little more detail.',
+      MAX_LENGTH_VIOLATION: 'Some of your input is too long. Please shorten it and try again.',
+      PATTERN_VIOLATION: 'Please check the format of your input and try again.'
     };
 
     if (!primaryError) {
       return {
         error: 'Validation Failed',
-        message: 'Request validation failed',
+        message: 'Please check your details and try again.',
         code: 'VALIDATION_FAILED',
         details: errors
       };
     }
 
+    const message =
+      primaryError.code === 'CUSTOM_VALIDATION_FAILED'
+        ? primaryError.message || 'Please check your details and try again.'
+        : errorMessages[primaryError.code] || primaryError.message || 'Please check your details and try again.';
+
     return {
       error: 'Validation Failed',
-      message: errorMessages[primaryError.code as keyof typeof errorMessages] || 
-               primaryError.message || 
-               'Request validation failed',
+      message,
       code: primaryError.code,
       details: errors
     };
@@ -308,13 +297,13 @@ export function createValidationMiddleware(options: RequestValidationOptions) {
       if (!validation.valid) {
         const errorResponse = validator.generateErrorResponse(validation.errors);
         
-        // Log validation failures for monitoring
-        winston.warn('Request validation failed', {
+        // Log full validation failure details server-side
+        logger.warn('[requestValidation] Request validation failed', {
           ip: req.ip,
           userId: (req as any).user?.id,
-          path: req.path,
+          path: req.originalUrl || req.path,
           method: req.method,
-          errors: validation.errors.map(e => ({ field: e.field, code: e.code }))
+          errors: validation.errors.map(e => ({ field: e.field, code: e.code, message: e.message }))
         });
 
         // Call custom error handler if provided
@@ -332,11 +321,15 @@ export function createValidationMiddleware(options: RequestValidationOptions) {
       }
 
       next();
-    } catch (error) {
-      winston.error('Request validation error:', error);
+    } catch (error: any) {
+      logger.error('[requestValidation] Request validation error', {
+        message: error?.message,
+        stack: error?.stack,
+        path: req.originalUrl || req.path,
+      });
       res.status(500).json({
         error: 'Validation System Error',
-        message: 'An error occurred during request validation',
+        message: 'We could not check your details right now. Please try again.',
         code: 'VALIDATION_SYSTEM_ERROR'
       });
     }
@@ -361,7 +354,7 @@ export const examGenerationValidation = createValidationMiddleware({
       required: true,
       custom: (value) => ({
         valid: ['OBJECTIVE', 'SHORT_ANSWER', 'ESSAY', 'TRUE_FALSE'].includes(value),
-        message: 'Type must be OBJECTIVE, SHORT_ANSWER, ESSAY, or TRUE_FALSE'
+        message: 'Please choose a valid exam format.'
       })
     },
     {
@@ -369,7 +362,7 @@ export const examGenerationValidation = createValidationMiddleware({
       required: true,
       custom: (value) => ({
         valid: ['easy', 'medium', 'hard'].includes(value),
-        message: 'Difficulty must be easy, medium, or hard'
+        message: 'Please choose a valid difficulty level.'
       })
     },
     {
@@ -377,24 +370,24 @@ export const examGenerationValidation = createValidationMiddleware({
       required: true,
       custom: (value) => ({
         valid: typeof value === 'number' && value >= 1 && value <= 50,
-        message: 'Number of questions must be between 1 and 50'
+        message: 'Please choose between 1 and 50 questions.'
       })
     },
     {
       field: 'materials',
       required: false,
       custom: (value) => ({
-        valid: value === undefined || (Array.isArray(value) && value.length <= 10),
-        message: 'Materials must be an array with maximum 10 items'
+        valid: value === undefined || (Array.isArray(value) && value.length <= 3),
+        message: 'You can attach up to 3 study materials at a time.'
       })
     }
   ],
   sanitize: true,
   onValidationError: (req, errors) => {
-    winston.warn('Exam generation validation failed', {
+    logger.warn('[examGenerationValidation] Failed', {
       userId: (req as any).user?.id,
       ip: req.ip,
-      errors: errors.map(e => e.code)
+      errors: errors.map(e => ({ field: e.field, code: e.code, message: e.message }))
     });
   }
 });
@@ -409,7 +402,7 @@ export const answerSubmissionValidation = createValidationMiddleware({
       maxLength: 2000,
       custom: (value) => ({
         valid: typeof value === 'string' && value.trim().length > 0,
-        message: 'Answer cannot be empty'
+        message: 'Please enter an answer before submitting.'
       })
     }
   ],
@@ -446,7 +439,7 @@ export const detectEmptyContent = (req: Request, res: Response, next: NextFuncti
   if (emptyPatterns.includes(trimmed) || !trimmed || trimmed === '""') {
     res.status(400).json({
       error: 'Invalid Content',
-      message: 'Request cannot be empty. Please provide meaningful input.',
+      message: 'Please add a topic or attach study notes before continuing.',
       code: 'EMPTY_CONTENT'
     });
     return;

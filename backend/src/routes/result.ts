@@ -44,8 +44,8 @@ router.get('/exam/:examId', resultValidation.getExamResults, asyncHandler(async 
   } catch (error: any) {
     winston.error('Get exam results error:', error);
     res.status(500).json({
-      error: 'Failed to retrieve exam results',
-      message: 'An error occurred while retrieving exam results'
+      error: 'Could not load results',
+      message: 'We could not load those exam results right now. Please try again.'
     });
   }
 }));
@@ -87,8 +87,8 @@ router.get('/user', asyncHandler(async (req, res) => {
   } catch (error: any) {
     winston.error('Get user results error:', error);
     res.status(500).json({
-      error: 'Failed to retrieve user results',
-      message: 'An error occurred while retrieving user results'
+      error: 'Could not load results',
+      message: 'We could not load your results right now. Please try again.'
     });
   }
 }));
@@ -131,8 +131,8 @@ router.get('/:id', asyncHandler(async (req, res) => {
   } catch (error: any) {
     winston.error('Get result error:', error);
     res.status(500).json({
-      error: 'Failed to retrieve exam result',
-      message: 'An error occurred while retrieving the exam result'
+      error: 'Could not load result',
+      message: 'We could not load that exam result right now. Please try again.'
     });
   }
 }));

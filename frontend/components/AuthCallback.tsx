@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../services/supabase';
 import { validateRedirect } from '../utils/authValidation';
+import { humanizeError } from '../utils/errorMessages';
 import Loader from './Loader';
 
 const AuthCallback: React.FC = () => {
@@ -14,7 +15,7 @@ const AuthCallback: React.FC = () => {
       try {
         const providerError = searchParams.get('error_description') || searchParams.get('error');
         if (providerError) {
-          setError(providerError);
+          setError(humanizeError(providerError, 'auth_signin'));
           setTimeout(() => {
             navigate('/login', { replace: true });
           }, 3000);
@@ -26,7 +27,7 @@ const AuthCallback: React.FC = () => {
         if (authCode) {
           const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(authCode);
           if (exchangeError) {
-            setError(exchangeError.message);
+            setError(humanizeError(exchangeError, 'auth_signin'));
             setTimeout(() => {
               navigate('/login', { replace: true });
             }, 3000);
@@ -37,8 +38,7 @@ const AuthCallback: React.FC = () => {
         const { data, error } = await supabase.auth.getSession();
 
         if (error) {
-          console.error('Auth callback error:', error);
-          setError(error.message);
+          setError(humanizeError(error, 'auth_signin'));
           // Redirect to login after a delay
           setTimeout(() => {
             navigate('/login', { replace: true });
@@ -58,8 +58,7 @@ const AuthCallback: React.FC = () => {
           navigate('/login', { replace: true });
         }
       } catch (err: any) {
-        console.error('Unexpected error during auth callback:', err);
-        setError('An unexpected error occurred');
+        setError(humanizeError(err, 'auth_signin'));
         setTimeout(() => {
           navigate('/login', { replace: true });
         }, 3000);

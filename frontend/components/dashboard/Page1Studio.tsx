@@ -17,7 +17,7 @@ import {
 import { ExamConfig, ExamType, Difficulty, TimeIntensity, Material, Question } from '../../types';
 import { generateExam, getDailyExamQuota, DailyExamQuota } from '../../services/geminiService';
 import { extractDocumentWithMeta } from '../../utils/extractText';
-import { toUserFriendlyError } from '../../utils/errorMessages';
+import { humanizeError } from '../../utils/errorMessages';
 import { UploadedFileRecord } from './types';
 import Loader from '../Loader';
 
@@ -132,6 +132,8 @@ const isTopicOutlineText = (text: string): boolean => {
   return proseSentences.length < 2 && (avgWordsPerLine < 9 || headingOrBulletLines.length / lines.length >= 0.6);
 };
 
+const MAX_MATERIALS = 3;
+
 export const Page1Studio: React.FC<Page1StudioProps> = ({
   user,
   onExamStart,
@@ -211,21 +213,35 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
 
   // File handling
   const handleProcessFiles = async (files: File[]) => {
-    const newMaterials: Material[] = [];
+    const remainingSlots = Math.max(0, MAX_MATERIALS - materials.length);
+    if (remainingSlots === 0) {
+      setErrorMessage('You can attach up to 3 study materials at a time. Remove one before adding another.');
+      return;
+    }
+
     const errors: string[] = [];
+    let filesToProcess = files;
+    if (files.length > remainingSlots) {
+      filesToProcess = files.slice(0, remainingSlots);
+      errors.push(
+        `You can attach up to ${MAX_MATERIALS} study materials at a time. Only the first ${remainingSlots} ${remainingSlots === 1 ? 'file was' : 'files were'} added.`
+      );
+    }
+
+    const newMaterials: Material[] = [];
     setIsExtracting(true);
 
     try {
-      for (const file of files) {
+      for (const file of filesToProcess) {
         setExtractingFileName(file.name);
         const ext = file.name.split('.').pop()?.toLowerCase() || '';
         if (ext === 'pptx' || ext === 'ppt') {
-          errors.push(`${file.name}: PowerPoint uploads are temporarily paused. Please export to PDF or upload a .pdf, .docx, or .txt file.`);
+          errors.push(`${file.name}: PowerPoint uploads are temporarily paused. Save your slides as a PDF, or upload a Word doc, text file, or image instead.`);
           continue;
         }
 
         if (file.size > 15 * 1024 * 1024) {
-          errors.push(`${file.name} exceeds the 15MB limit.`);
+          errors.push(`${file.name} is larger than 15 MB. Try a smaller file.`);
           continue;
         }
 
@@ -287,7 +303,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
             // ignore local history persistence errors
           }
         } catch (err) {
-          const reason = toUserFriendlyError(err, 'Unable to read this file. Please try another file.');
+          const reason = humanizeError(err, 'file_upload');
           errors.push(`${file.name}: ${reason}`);
         }
       }
@@ -302,7 +318,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
       setErrorMessage(null);
     }
 
-    setMaterials(prev => [...prev, ...newMaterials]);
+    setMaterials(prev => [...prev, ...newMaterials].slice(0, MAX_MATERIALS));
   };
 
   const handleDrop = async (e: React.DragEvent) => {
@@ -324,7 +340,12 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
 
     const activeTopics = (config.topics || promptText).trim();
     if (!activeTopics && materials.length === 0) {
-      setErrorMessage('Please list specific study topics or attach reference materials to randomize questions from.');
+      setErrorMessage('Add a topic or attach your study notes first so we know what to quiz you on.');
+      return;
+    }
+
+    if (materials.length > MAX_MATERIALS) {
+      setErrorMessage('You can attach up to 3 study materials at a time. Remove one before starting.');
       return;
     }
 
@@ -341,13 +362,11 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
     try {
       const generatedQuestions = await generateExam(finalConfig, materials);
       if (!generatedQuestions || generatedQuestions.length === 0) {
-        throw new Error('No questions could be generated from the given prompt. Please refine the topics or attached materials.');
+        throw new Error('We could not build questions from that input. Try adding more detail or another study file.');
       }
       onExamStart(generatedQuestions, finalConfig);
     } catch (err: any) {
-      setErrorMessage(
-        toUserFriendlyError(err, 'Unable to generate your exam right now. Please try again in a moment.')
-      );
+      setErrorMessage(humanizeError(err, 'exam_generate'));
       setIsLoading(false);
     }
   };
@@ -451,6 +470,10 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
           {/* Attached Files List Chips */}
           {materials.length > 0 && (
             <div className="flex flex-col gap-2 pt-2 border-t border-border">
+              <div className="flex items-center justify-between text-[11px] font-mono text-text-3">
+                <span>Attached materials</span>
+                <span>{materials.length}/{MAX_MATERIALS} files</span>
+              </div>
               <div className="flex flex-wrap gap-2">
                 {materials.map((mat, idx) => {
                   const usesOcr = Boolean(mat.method && (mat.method.includes('ocr') || mat.method.includes('vision') || mat.method.includes('scanned')));
@@ -514,7 +537,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                 type="file"
                 multiple
                 accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp"
-                disabled={isExtracting}
+                disabled={isExtracting || materials.length >= MAX_MATERIALS}
                 onChange={(e) => {
                   if (e.target.files && e.target.files.length > 0) {
                     void handleProcessFiles(Array.from(e.target.files));
@@ -526,12 +549,24 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={isExtracting}
+                disabled={isExtracting || materials.length >= MAX_MATERIALS}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 bg-surface-2 hover:bg-surface-3 text-text-2 hover:text-text-1 border border-border transition-colors font-medium disabled:opacity-50 disabled:cursor-not-allowed"
-                title={isExtracting ? 'Extracting text from the selected file' : 'Attach study files (PDF, DOCX, TXT, MD, Images)'}
+                title={
+                  isExtracting
+                    ? 'Extracting text from the selected file'
+                    : materials.length >= MAX_MATERIALS
+                      ? 'Maximum of 3 study materials attached. Remove one to add another.'
+                      : 'Attach up to 3 study files (PDF, DOCX, TXT, MD, Images)'
+                }
               >
                 {isExtracting ? <LoaderCircle className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
-                <span>{isExtracting ? 'Extracting' : 'Attach Files'}</span>
+                <span>
+                  {isExtracting
+                    ? 'Extracting'
+                    : materials.length >= MAX_MATERIALS
+                      ? `Max ${MAX_MATERIALS} Files`
+                      : 'Attach Files'}
+                </span>
               </button>
 
               <button

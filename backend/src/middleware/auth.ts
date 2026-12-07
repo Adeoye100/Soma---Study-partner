@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { config } from '@/config';
 import { authService } from '@/services/authService';
+import { logger } from '@/shared/utils/logger';
 
 export interface AuthenticatedRequest extends Request {
   user?: {
@@ -35,9 +36,14 @@ export const authMiddleware = async (
     const authHeader = req.headers.authorization;
     
     if (!authHeader) {
+      logger.warn('[authMiddleware] Missing Authorization header', {
+        method: req.method,
+        path: req.originalUrl || req.path,
+        ip: req.ip,
+      });
       res.status(401).json({
-        error: 'Access denied',
-        message: 'No authorization token provided'
+        error: 'Sign in required',
+        message: 'Please sign in to continue.'
       });
       return;
     }
@@ -48,9 +54,14 @@ export const authMiddleware = async (
       : authHeader;
 
     if (!token) {
+      logger.warn('[authMiddleware] Empty bearer token', {
+        method: req.method,
+        path: req.originalUrl || req.path,
+        ip: req.ip,
+      });
       res.status(401).json({
-        error: 'Access denied',
-        message: 'Invalid authorization format. Expected: Bearer <token>'
+        error: 'Sign in required',
+        message: 'Please sign in again to continue.'
       });
       return;
     }
@@ -70,18 +81,26 @@ export const authMiddleware = async (
 
     next();
   } catch (error: any) {
+    logger.warn('[authMiddleware] Token verification failed', {
+      method: req.method,
+      path: req.originalUrl || req.path,
+      ip: req.ip,
+      errorName: error?.name,
+      errorMessage: error?.message,
+      stack: error?.stack,
+    });
     if (error.name === 'TokenExpiredError' || error.message?.includes('expired')) {
       res.status(401).json({
-        error: 'Token expired',
-        message: 'Your session has expired. Please login again.',
+        error: 'Session expired',
+        message: 'Your session has expired. Please sign in again.',
         code: 'TOKEN_EXPIRED'
       });
       return;
     }
 
     res.status(401).json({
-      error: 'Invalid token',
-      message: 'The provided token is invalid or malformed.',
+      error: 'Session expired',
+      message: 'Your session is no longer valid. Please sign in again.',
       code: 'INVALID_TOKEN'
     });
   }
@@ -134,18 +153,27 @@ export const optionalAuthMiddleware = async (
 export const requireRole = (...allowedRoles: string[]) => {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
     if (!req.user) {
+      logger.warn('[requireRole] Unauthenticated access attempt', {
+        method: req.method,
+        path: req.originalUrl || req.path,
+      });
       res.status(401).json({
-        error: 'Authentication required',
-        message: 'You must be logged in to access this resource'
+        error: 'Sign in required',
+        message: 'Please sign in to continue.'
       });
       return;
     }
 
     if (!allowedRoles.includes(req.user.role)) {
+      logger.warn('[requireRole] Role check failed', {
+        userId: req.user.id,
+        userRole: req.user.role,
+        allowedRoles,
+        path: req.originalUrl || req.path,
+      });
       res.status(403).json({
-        error: 'Insufficient permissions',
-        message: `Access denied. Required role(s): ${allowedRoles.join(', ')}`,
-        userRole: req.user.role
+        error: 'Access denied',
+        message: 'You do not have permission to open this page.'
       });
       return;
     }

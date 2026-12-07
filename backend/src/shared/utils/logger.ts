@@ -15,13 +15,25 @@
  */
 import winston from 'winston';
 
-const isDev = process.env.NODE_ENV !== 'production';
-
 const fileTransportOpts = {
   dirname: 'logs',
   maxsize: 10 * 1024 * 1024, // 10 MB
   maxFiles: 5,
 };
+
+const consoleFormat = winston.format.combine(
+  winston.format.timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
+  winston.format.errors({ stack: true }),
+  winston.format.colorize(),
+  winston.format.printf((info) => {
+    const { timestamp, level, message, service, stack, ...meta } = info;
+    const svc = service ? `[${service}] ` : '';
+    const metaKeys = Object.keys(meta);
+    const metaStr = metaKeys.length > 0 ? ` ${JSON.stringify(meta)}` : '';
+    const stackStr = stack ? `\n${stack}` : '';
+    return `${timestamp} ${level}: ${svc}${message}${metaStr}${stackStr}`;
+  })
+);
 
 export const createServiceLogger = (serviceName: string): winston.Logger => {
   const transports: winston.transport[] = [
@@ -36,13 +48,13 @@ export const createServiceLogger = (serviceName: string): winston.Logger => {
     }),
   ];
 
-  if (isDev) {
+  // Always print real logs and full error details to server console output
+  // unless explicitly disabled via LOG_CONSOLE=false.
+  if (process.env.LOG_CONSOLE !== 'false') {
     transports.push(
       new winston.transports.Console({
-        format: winston.format.combine(
-          winston.format.colorize(),
-          winston.format.simple()
-        ),
+        format: consoleFormat,
+        stderrLevels: ['error'],
       })
     );
   }

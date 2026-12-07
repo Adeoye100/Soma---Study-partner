@@ -47,11 +47,11 @@ router.post('/upload',
     const userId = (req as any).user?.id
 
     if (!userId) {
-      return res.status(401).json({ error: 'Unauthorized', message: 'User not authenticated' });
+      return res.status(401).json({ error: 'Sign in required', message: 'Please sign in to continue.' });
     }
 
     if (!file) {
-      return res.status(400).json({ error: 'Bad Request', message: 'No file provided' });
+      return res.status(400).json({ error: 'Missing file', message: 'Please choose a file to upload.' });
     }
 
     try {
@@ -74,8 +74,15 @@ router.post('/upload',
         }
       });
     } catch (error: any) {
-      logger.error('Document upload error:', error);
-      return res.status(500).json({ error: 'Upload failed', message: error.message });
+      logger.error('[documents/upload] Document upload failed', {
+        message: error?.message,
+        stack: error?.stack,
+        userId,
+      });
+      return res.status(500).json({
+        error: 'Upload failed',
+        message: 'We could not save that file right now. Please try again.'
+      });
     }
   })
 );
@@ -188,7 +195,12 @@ router.post(
         }
 
       } catch (extractionError: any) {
-        logger.error(`[documents] Text extraction failed:`, extractionError.message);
+        logger.error('[documents/extract-text] Text extraction failed', {
+          message: extractionError?.message,
+          stack: extractionError?.stack,
+          fileName: file.originalname,
+          extractionMethod,
+        });
 
         // Fallback for text files
         if (ext === 'txt' || ext === 'md') {
@@ -202,9 +214,8 @@ router.post(
         } else {
           const processingTime = Date.now() - processingStartTime;
           return res.status(500).json({
-            error: 'Text extraction failed',
-            detail: extractionError.message,
-            hint: 'Please ensure the file contains readable text or try a different format.',
+            error: 'Could not read file',
+            message: 'We could not read that file. Make sure it has readable text or try another copy.',
             metadata: {
               extractionMethod: extractionMethod || 'unknown',
               processingTimeMs: processingTime,
@@ -260,10 +271,14 @@ router.post(
 
     } catch (err: any) {
       const processingTime = Date.now() - processingStartTime;
-      logger.error('[documents/extract-text] Unexpected error:', err);
+      logger.error('[documents/extract-text] Unexpected error', {
+        message: err?.message,
+        stack: err?.stack,
+        processingTimeMs: processingTime,
+      });
       return res.status(500).json({
-        error: 'File processing failed',
-        detail: err.message,
+        error: 'Could not read file',
+        message: 'We could not read that file right now. Please try again.',
         metadata: {
           processingTimeMs: processingTime,
         },
@@ -368,10 +383,14 @@ router.get('/processing-status',
         },
       });
     } catch (error: any) {
+      logger.error('[documents/processing-status] Health check failed', {
+        message: error?.message,
+        stack: error?.stack,
+      });
       return res.status(500).json({
         overall: 'error',
         timestamp: new Date().toISOString(),
-        error: error.message,
+        message: 'Could not check file processing status right now.',
       });
     }
   })
@@ -411,8 +430,15 @@ router.get('/',
         pagination: { page, limit, total, totalPages: Math.ceil(total / limit) }
       });
     } catch (error: any) {
-      logger.error('Get documents error:', error);
-      return res.status(500).json({ error: 'Failed to retrieve documents', message: error.message });
+      logger.error('[documents/list] Get documents failed', {
+        message: error?.message,
+        stack: error?.stack,
+        userId,
+      });
+      return res.status(500).json({
+        error: 'Could not load documents',
+        message: 'We could not load your documents right now. Please try again.'
+      });
     }
   })
 );
@@ -435,8 +461,16 @@ router.get('/:id/content',
       const content = await DocumentService.getDocumentContent(id!, userId);
       return res.json({ message: 'Content retrieved', content: content.substring(0, 10000) });
     } catch (error: any) {
-      logger.error('Get document content error:', error);
-      return res.status(500).json({ error: 'Failed to get content', message: error.message });
+      logger.error('[documents/content] Get document content failed', {
+        message: error?.message,
+        stack: error?.stack,
+        documentId: id,
+        userId,
+      });
+      return res.status(500).json({
+        error: 'Could not load document',
+        message: 'We could not open that document right now. Please try again.'
+      });
     }
   })
 );

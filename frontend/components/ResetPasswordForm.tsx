@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { resetPassword } from '../services/supabase';
+import { humanizeError } from '../utils/errorMessages';
 import PasswordStrengthIndicator, { PasswordValidationState } from './PasswordStrengthIndicator';
 
 const ResetPasswordForm: React.FC = () => {
@@ -74,13 +75,12 @@ const ResetPasswordForm: React.FC = () => {
           navigate('/app');
         }, 2000);
       } else {
-        setMessage(result.error || 'Failed to reset password');
+        setMessage(humanizeError(result.error, 'auth_reset'));
         setIsError(true);
       }
     } catch (error: any) {
       setIsError(true);
-      setMessage(error.message || 'An unexpected error occurred');
-      console.error('Password reset error:', error);
+      setMessage(humanizeError(error, 'auth_reset'));
     } finally {
       setLoading(false);
     }

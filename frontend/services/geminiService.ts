@@ -1,5 +1,5 @@
 import { getAuthToken } from './authToken';
-import { toUserFriendlyError } from '../utils/errorMessages';
+import { humanizeError, toUserFriendlyError } from '../utils/errorMessages';
 import type { ExamConfig, Material, Question, UserAnswer, Evaluation } from '../types';
 import { ExamType, TimeIntensity, Difficulty } from '../types';
 
@@ -122,17 +122,17 @@ export const generateExam = async (config: ExamConfig, materials: Material[]): P
       body: JSON.stringify(payload)
     });
   } catch {
-    throw new Error('Unable to reach the server right now. Please check your connection and try again.');
+    throw new Error(humanizeError(null, 'network'));
   }
 
   if (response.status === 429) {
     const resetTs = response.headers.get('x-throttle-reset');
-    const resetDate = resetTs ? new Date(Number(resetTs) * 1000).toLocaleTimeString() : 'soon';
+    const resetDate = resetTs ? new Date(Number(resetTs) * 1000).toLocaleTimeString() : 'a moment';
     const throttleBody = await response.json().catch(() => ({}));
     throw new Error(
       toUserFriendlyError(
         throttleBody?.message,
-        `Too many requests. Please try again after ${resetDate}.`
+        `You are sending requests too quickly. Try again after ${resetDate}.`
       )
     );
   }
@@ -142,7 +142,7 @@ export const generateExam = async (config: ExamConfig, materials: Material[]): P
     throw new Error(
       toUserFriendlyError(
         errorBody?.message,
-        'Please check your exam settings and study material, then try again.'
+        'Check your exam settings and study notes, then try again.'
       )
     );
   }
@@ -150,10 +150,7 @@ export const generateExam = async (config: ExamConfig, materials: Material[]): P
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
     throw new Error(
-      toUserFriendlyError(
-        errorData?.message || errorData?.error,
-        'Unable to generate your exam right now. Please try again in a moment.'
-      )
+      humanizeError(errorData?.message || errorData?.error, 'exam_generate')
     );
   }
 
@@ -176,25 +173,27 @@ export const evaluateAnswer = async (question: Question, userAnswer: string): Pr
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const response = await fetch('/api/exam/evaluate', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      question: question.question,
-      answer: userAnswer,
-      options: question.options,
-      correctAnswer: question.correctAnswer,
-      topic: question.topic
-    })
-  });
+  let response: Response;
+  try {
+    response = await fetch('/api/exam/evaluate', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        question: question.question,
+        answer: userAnswer,
+        options: question.options,
+        correctAnswer: question.correctAnswer,
+        topic: question.topic
+      })
+    });
+  } catch {
+    throw new Error(humanizeError(null, 'network'));
+  }
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
     throw new Error(
-      toUserFriendlyError(
-        errorData?.message || errorData?.error,
-        'Unable to evaluate this answer right now. Please try again.'
-      )
+      humanizeError(errorData?.message || errorData?.error, 'exam_evaluate')
     );
   }
 
@@ -238,24 +237,26 @@ export const evaluateExam = async (
     };
   });
 
-  const response = await fetch('/api/exam/evaluate', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      examId: questions[0]?.examId || 'local-eval',
-      answers: answersMap,
-      questions: questionsPayload,
-      ...(typeof timeTaken === 'number' && Number.isFinite(timeTaken) ? { timeTaken: Math.max(0, Math.round(timeTaken)) } : {})
-    })
-  });
+  let response: Response;
+  try {
+    response = await fetch('/api/exam/evaluate', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        examId: questions[0]?.examId || 'local-eval',
+        answers: answersMap,
+        questions: questionsPayload,
+        ...(typeof timeTaken === 'number' && Number.isFinite(timeTaken) ? { timeTaken: Math.max(0, Math.round(timeTaken)) } : {})
+      })
+    });
+  } catch {
+    throw new Error(humanizeError(null, 'network'));
+  }
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
     throw new Error(
-      toUserFriendlyError(
-        errorData?.message || errorData?.error,
-        'Unable to grade your exam right now. Please try again.'
-      )
+      humanizeError(errorData?.message || errorData?.error, 'exam_evaluate')
     );
   }
 

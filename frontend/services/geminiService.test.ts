@@ -82,6 +82,8 @@ describe('geminiService.generateExam throttle & error handling', () => {
       )
     );
 
-    await expect(generateExam(sampleConfig, sampleMaterials)).rejects.toThrow(/Too many requests/i);
+    await expect(generateExam(sampleConfig, sampleMaterials)).rejects.toThrow(
+      /moving a little fast|wait a moment/i
+    );
   });
 });

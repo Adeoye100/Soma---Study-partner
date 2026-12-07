@@ -93,7 +93,7 @@ export class FileSecurityValidator {
       if (fileSize > this.config.maxFileSize) {
         const error = {
           code: 'FILE_TOO_LARGE',
-          message: `File size ${fileSize} bytes exceeds maximum allowed size of ${this.config.maxFileSize} bytes`,
+          message: `This file is too large. Please upload a file smaller than ${Math.round(this.config.maxFileSize / (1024 * 1024))} MB.`,
           details: { maxSize: this.config.maxFileSize, actualSize: fileSize }
         };
         logEntry.result = 'rejected';
@@ -105,7 +105,7 @@ export class FileSecurityValidator {
       if (!this.config.allowedExtensions.includes(extension)) {
         const error = {
           code: 'INVALID_EXTENSION',
-          message: `File extension ${extension} is not allowed`,
+          message: 'We do not support this file type yet. Please upload a PDF, Word doc, text file, or image.',
           details: { extension, allowedExtensions: this.config.allowedExtensions }
         };
         logEntry.result = 'rejected';
@@ -122,7 +122,7 @@ export class FileSecurityValidator {
       if (!isMimeAllowed) {
         const error = {
           code: 'MIME_TYPE_MISMATCH',
-          message: `MIME type mismatch: declared as ${declaredMimeType}, detected as ${detectedMimeType}`,
+          message: 'This file does not match its file extension. Try saving it again or uploading another copy.',
           details: { declaredMimeType, detectedMimeType, extension }
         };
         logEntry.result = 'rejected';
@@ -136,7 +136,7 @@ export class FileSecurityValidator {
         if (!scanResult.clean) {
           const error = {
             code: 'MALWARE_DETECTED',
-            message: 'Malware detected in file',
+            message: 'This file did not pass our safety check. Please upload a different file.',
             details: { threats: scanResult.threats }
           };
           logEntry.result = 'rejected';
@@ -195,7 +195,7 @@ export class FileSecurityValidator {
       if (buffer.length > this.config.maxFileSize) {
         const error = {
           code: 'FILE_TOO_LARGE',
-          message: `File size ${buffer.length} bytes exceeds maximum allowed size of ${this.config.maxFileSize} bytes`,
+          message: `This file is too large. Please upload a file smaller than ${Math.round(this.config.maxFileSize / (1024 * 1024))} MB.`,
           details: { maxSize: this.config.maxFileSize, actualSize: buffer.length }
         };
         logEntry.result = 'rejected';
@@ -207,7 +207,7 @@ export class FileSecurityValidator {
       if (!this.config.allowedExtensions.includes(extension)) {
         const error = {
           code: 'INVALID_EXTENSION',
-          message: `File extension ${extension} is not allowed`,
+          message: 'We do not support this file type yet. Please upload a PDF, Word doc, text file, or image.',
           details: { extension, allowedExtensions: this.config.allowedExtensions }
         };
         logEntry.result = 'rejected';
@@ -224,7 +224,7 @@ export class FileSecurityValidator {
       if (!isMimeAllowed) {
         const error = {
           code: 'MIME_TYPE_MISMATCH',
-          message: `MIME type mismatch: declared as ${declaredMimeType}, detected as ${detectedMimeType}`,
+          message: 'This file does not match its file extension. Try saving it again or uploading another copy.',
           details: { declaredMimeType, detectedMimeType, extension }
         };
         logEntry.result = 'rejected';
@@ -238,7 +238,7 @@ export class FileSecurityValidator {
         if (!scanResult.clean) {
           const error = {
             code: 'MALWARE_DETECTED',
-            message: 'Malware detected in file',
+            message: 'This file did not pass our safety check. Please upload a different file.',
             details: { threats: scanResult.threats }
           };
           logEntry.result = 'rejected';

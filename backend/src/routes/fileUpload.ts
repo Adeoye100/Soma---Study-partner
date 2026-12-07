@@ -4,9 +4,11 @@ import { AuthenticatedRequest } from '@/middleware/auth';
 import { SecureFileProcessor, FileProcessorConfig } from '@/services/file-processing';
 import multer from 'multer';
 import * as path from 'path';
-import winston from 'winston';
 import { v4 as uuidv4 } from 'uuid';
 import config from '@/config';
+import { logger } from '@/shared/utils/logger';
+
+const MAX_MATERIALS_PER_UPLOAD = 3;
 
 const router = Router();
 
@@ -42,26 +44,58 @@ const upload = multer({
   storage,
   limits: {
     fileSize: fileProcessorConfig.maxFileSize,
-    files: 10
+    files: MAX_MATERIALS_PER_UPLOAD
   },
   fileFilter
 });
 
-router.post('/upload', upload.array('files', 10), asyncHandler(async (req: Request, res: Response) => {
+const handleMultiUpload = (req: Request, res: Response, next: (err?: any) => void) => {
+  upload.array('files', MAX_MATERIALS_PER_UPLOAD)(req, res, (err: any) => {
+    if (!err) return next();
+    logger.warn('[fileUpload/upload] Multi-file upload rejected', {
+      code: err?.code,
+      field: err?.field,
+      message: err?.message,
+      userId: (req as any).user?.id,
+    });
+    if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_COUNT') {
+      res.status(400).json({
+        error: 'Too many study materials',
+        code: 'MAX_MATERIALS_EXCEEDED',
+        message: 'You can attach up to 3 study materials at a time.'
+      });
+      return;
+    }
+    if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+      res.status(400).json({
+        error: 'File too large',
+        code: 'FILE_TOO_LARGE',
+        message: 'One of those files is too large. Please upload a smaller file.'
+      });
+      return;
+    }
+    res.status(400).json({
+      error: 'Upload rejected',
+      message: 'We could not accept one of those files. Please check the file type and try again.'
+    });
+  });
+};
+
+router.post('/upload', handleMultiUpload, asyncHandler(async (req: Request, res: Response) => {
   const files = (req as any).files as any[];
   const userId = (req as any).user?.id;
   const correlationId = req.headers['x-correlation-id'] as string || uuidv4();
 
   if (!files || files.length === 0) {
     res.status(400).json({
-      error: 'Bad Request',
-      message: 'No files provided for upload',
+      error: 'Missing files',
+      message: 'Please choose at least one file to upload.',
       correlationId
     });
     return;
   }
 
-  winston.info(`Processing ${files.length} file(s) for upload`, {
+  logger.info(`Processing ${files.length} file(s) for upload`, {
     correlationId,
     userId,
     fileCount: files.length
@@ -132,7 +166,7 @@ router.post('/upload', upload.array('files', 10), asyncHandler(async (req: Reque
     return;
   }
 
-  winston.info('File upload processing completed', {
+  logger.info('File upload processing completed', {
     correlationId,
     userId,
     successful: results.length,
@@ -156,7 +190,7 @@ router.post('/upload/single', upload.single('file'), asyncHandler(async (req: Re
     return;
   }
 
-  winston.info('Processing single file upload', {
+  logger.info('Processing single file upload', {
     correlationId,
     userId,
     fileName: file.originalname,
@@ -228,7 +262,7 @@ router.post('/process-base64', asyncHandler(async (req: Request, res: Response) 
     return;
   }
 
-  winston.info('Processing base64 file upload', {
+  logger.info('Processing base64 file upload', {
     correlationId,
     userId,
     fileName,

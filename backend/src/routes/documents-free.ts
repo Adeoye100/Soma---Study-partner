@@ -13,7 +13,7 @@ const router = Router();
 const uploadLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 40,
-  message: { error: 'Too many file uploads. Please try again later.' },
+  message: { error: 'You have uploaded several files in a short time. Wait a bit and try again.' },
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -29,9 +29,9 @@ const upload = multer({
     if (allowed.includes(ext ?? '')) {
       cb(null, true);
     } else if (ext === 'pptx' || ext === 'ppt') {
-      cb(new Error('PowerPoint (.pptx/.ppt) uploads are temporarily paused. Please export to PDF or upload a .pdf, .docx, or .txt file.'));
+      cb(new Error('PowerPoint uploads are temporarily paused. Save your slides as a PDF, or upload a Word doc, text file, or image instead.'));
     } else {
-      cb(new Error(`File type .${ext} is not supported. Supported formats: PDF, DOCX, TXT, MD, PNG, JPG, WEBP.`));
+      cb(new Error('We cannot read this file type yet. Please upload a PDF, Word doc, text file, or image (PNG, JPG, or WEBP).'));
     }
   }
 });
@@ -41,16 +41,23 @@ const validator = new FileSecurityValidator(createFileValidationConfig(MAX_UPLOA
 const handleSingleUpload = (req: Request, res: Response, next: (err?: any) => void) => {
   upload.single('file')(req, res, (err: any) => {
     if (!err) return next();
+    logger.warn('[documents/extract-text] Upload rejected', {
+      code: err?.code,
+      field: err?.field,
+      message: err?.message,
+      userId: (req as any).user?.id,
+      ip: req.ip,
+    });
     if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
       return res.status(400).json({
         success: false,
-        error: 'File exceeds the 15MB upload limit.',
+        error: 'That file is larger than 15 MB. Please upload a smaller file.',
         code: 'FILE_TOO_LARGE',
       });
     }
     return res.status(400).json({
       success: false,
-      error: err.message || 'Invalid file upload.',
+      error: err.message || 'We could not accept that file. Please choose another one.',
       code: 'UPLOAD_REJECTED',
     });
   });
@@ -74,9 +81,10 @@ router.post(
       const userId = (req as any).user?.id;
 
       if (!file || !file.buffer) {
+        logger.warn('[documents/extract-text] Empty file upload received', { userId, ip: req.ip });
         return res.status(400).json({ 
           success: false, 
-          error: 'No file uploaded or file is empty' 
+          error: 'No file was uploaded, or the file is empty. Please choose a file and try again.' 
         });
       }
 
@@ -137,7 +145,7 @@ router.post(
       const isKnownOperationalError = statusCode >= 400 && statusCode < 600 && err?.code;
       const message = isKnownOperationalError
         ? err.message
-        : 'Unable to extract text from document. Please ensure the file is not corrupted.';
+        : 'We could not read that file. Make sure it opens cleanly on your device, or try a different copy.';
 
       // Send a clear, sanitized operational error message to the browser.
       return res.status(statusCode).json({

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { proctorApi, MonitorResponse, ProctorApiError } from "/services/proctorApi";
+import { humanizeError } from "../utils/errorMessages";
 
 interface ProctorMonitorProps {
     examSessionId: string;
@@ -67,9 +68,8 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
                     setStatusMessage('Monitoring active');
                 }
             } catch (err) {
-                const message = err instanceof Error ? err.message : 'Could not access camera';
-                setErrorMessage(`Camera access denied: ${message}`);
-                setStatusMessage('[Error] Camera access denied');
+                setErrorMessage(humanizeError(err, 'camera'));
+                setStatusMessage('[Error] Camera unavailable');
             }
         };
 
@@ -120,7 +120,7 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
                 if (result.status === 'normal') {
                     setStatusMessage('Student focused');
                 } else if (result.status === 'warning') {
-                    setStatusMessage(`[Warning] ${result.reason} — ${result.duration || 0}s`);
+                    setStatusMessage(`[Warning] ${result.reason} (${result.duration || 0}s)`);
                     setViolations((prev) => [
                         ...prev,
                         {
@@ -131,7 +131,7 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
                         },
                     ]);
                 } else if (result.status === 'malpractice') {
-                    setStatusMessage('[ALERT] MALPRACTICE DETECTED — Auto-submitting exam');
+                    setStatusMessage('[ALERT] Exam paused for review. Submitting your answers.');
                     setViolations((prev) => [
                         ...prev,
                         {
@@ -150,15 +150,14 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
                 setIsLoading(false);
 
                 if (error instanceof ProctorApiError) {
-                    console.error(`[ProctorMonitor] ${error.code}:`, error.message);
-                    setErrorMessage(`Monitoring error: ${error.message}`);
+                    setErrorMessage(humanizeError(error, 'network'));
 
-                    // If network fails, log but don't crash the exam
+                    // If network fails, keep the exam running and retry
                     if (error.code === 'NETWORK_ERROR') {
-                        setStatusMessage('[Warning] Connection lost — retrying...');
+                        setStatusMessage('[Warning] Connection lost. Trying to reconnect...');
                     }
                 } else {
-                    console.error('[ProctorMonitor] Unexpected error:', error);
+                    setErrorMessage(humanizeError(error, 'generic'));
                 }
             }
         }, FRAME_CAPTURE_INTERVAL);

@@ -151,25 +151,28 @@ export const validateForm = (
   return { isValid: errors.length === 0, errors };
 };
 
+import { humanizeError } from './errorMessages';
+
 export const formatAuthError = (error: any): string => {
-  if (error.message?.includes('rate limit')) {
-    return 'Too many requests. Please wait a moment and try again.';
-  } else if (error.message === 'Invalid login credentials') {
-    return 'Invalid email or password. Please check your credentials and try again.';
-  } else if (error.message?.includes('User already registered')) {
-    return 'This email is already in use. Please try logging in instead.';
-  } else if (error.message?.includes('Email not confirmed')) {
-    return 'Please check your email and click the confirmation link before signing in.';
-  } else if (error.message?.includes('Password should be at least')) {
-    return 'Password must be at least 8 characters long.';
-  } else if (error.message?.includes('Invalid email')) {
-    return 'Please enter a valid email address.';
-  } else if (error.message?.includes('signup disabled')) {
-    return 'Sign up is currently disabled. Please try logging in instead.';
-  } else if (error.message?.includes('Provider not enabled')) {
-    return 'Google sign-in is not enabled. Please contact support.';
+  const message = typeof error?.message === 'string' ? error.message : '';
+  if (/rate limit|too many requests/i.test(message)) {
+    return 'Too many sign-in attempts. Wait a moment and try again.';
+  } else if (/invalid login credentials|invalid credentials/i.test(message)) {
+    return 'That email or password does not match our records. Check both and try again.';
+  } else if (/user already registered|already in use/i.test(message)) {
+    return 'An account with this email already exists. Try signing in instead.';
+  } else if (/email not confirmed/i.test(message)) {
+    return 'Check your inbox and confirm your email before signing in.';
+  } else if (/password should be at least/i.test(message)) {
+    return 'Use a password with at least 8 characters.';
+  } else if (/invalid email/i.test(message)) {
+    return 'Enter a valid email address.';
+  } else if (/signup disabled/i.test(message)) {
+    return 'New sign-ups are paused right now. Try signing in with an existing account.';
+  } else if (/provider not enabled/i.test(message)) {
+    return 'Google sign-in is not available right now. Sign in with your email and password instead.';
   } else {
-    return error.message || 'An unexpected error occurred. Please try again.';
+    return humanizeError(error, 'auth_signin');
   }
 };
 

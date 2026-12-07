@@ -1,12 +1,12 @@
 import { getAuthToken } from '../services/authToken';
-import { toUserFriendlyError } from './errorMessages';
+import { humanizeError } from './errorMessages';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
 async function getAuthHeaders(explicitToken?: string | null): Promise<Record<string, string>> {
   const token = await getAuthToken(explicitToken);
   if (!token) {
-    throw new Error('Authentication required. Please sign in again.');
+    throw new Error('Please sign in again before uploading a file.');
   }
   return { Authorization: `Bearer ${token}` };
 }
@@ -36,18 +36,13 @@ export async function extractDocumentWithMeta(
       body: formData,
     });
   } catch {
-    throw new Error('Unable to upload this file right now. Please check your connection and try again.');
+    throw new Error(humanizeError(null, 'network'));
   }
 
   if (!response.ok) {
     const errBody = await response.json().catch(() => ({}));
     const rawError = errBody.error || errBody.message || errBody.detail || '';
-    throw new Error(
-      toUserFriendlyError(
-        rawError,
-        'Unable to extract text from this file. Please try another file or a clearer image.'
-      )
-    );
+    throw new Error(humanizeError(rawError, 'file_upload'));
   }
 
   const data = await response.json();
@@ -58,7 +53,7 @@ export async function extractDocumentWithMeta(
     '';
 
   if (!extractedText || !String(extractedText).trim()) {
-    throw new Error('No readable text could be extracted from this file.');
+    throw new Error('We could not find any readable text in that file. Try another file or a clearer photo.');
   }
 
   const result = data?.data || data;

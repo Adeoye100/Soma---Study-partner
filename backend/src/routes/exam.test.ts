@@ -303,4 +303,55 @@ describe('Exam Routes (Clerk RS256 Authentication)', () => {
     expect(record.evaluations).toHaveLength(1);
     expect(record.evaluations[0].topic).toBe('MySQL Storage Engines');
   });
+
+  it('accepts up to 3 study materials and rejects exam generation with more than 3', async () => {
+    const token = signClerkToken('user_max_materials_test', 'adeptswe@gmail.com');
+    const threeMaterials = [1, 2, 3].map((n) => ({
+      content: `Study note block number ${n} covering data structures and algorithms.`,
+      mimeType: 'text/plain',
+      filename: `notes_${n}.txt`,
+    }));
+
+    const okRes = await request(app)
+      .post('/api/exam/generate')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        title: 'Three Materials Exam',
+        topics: 'Data Structures',
+        subject: 'Computer Science',
+        type: 'OBJECTIVE',
+        difficulty: 'medium',
+        numQuestions: 2,
+        timeLimit: 10,
+        materials: threeMaterials,
+      });
+
+    expect(okRes.status).toBe(201);
+
+    const fourMaterials = [
+      ...threeMaterials,
+      {
+        content: 'Study note block number 4 covering graph traversal and shortest paths.',
+        mimeType: 'text/plain',
+        filename: 'notes_4.txt',
+      },
+    ];
+
+    const res = await request(app)
+      .post('/api/exam/generate')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        title: 'Four Materials Exam',
+        topics: 'Data Structures',
+        subject: 'Computer Science',
+        type: 'OBJECTIVE',
+        difficulty: 'medium',
+        numQuestions: 2,
+        timeLimit: 10,
+        materials: fourMaterials,
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe('You can attach up to 3 study materials at a time.');
+  });
 });

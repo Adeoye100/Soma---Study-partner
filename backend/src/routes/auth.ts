@@ -76,7 +76,7 @@ router.post('/login', asyncHandler(async (req: Request, res: Response) => {
     if (error instanceof ExternalServiceError) {
       res.status(503).json({
         error: 'Service Unavailable',
-        message: 'Authentication service is temporarily unavailable. Downstream identity provider is unreachable.',
+        message: 'We cannot reach the sign-in service right now. Please try again in a few minutes.',
         code: 'AUTH_SERVICE_UNAVAILABLE'
       });
       return;
@@ -97,7 +97,7 @@ router.post('/login', asyncHandler(async (req: Request, res: Response) => {
 
     res.status(500).json({
       error: 'Internal Server Error',
-      message: 'An unexpected error occurred during login',
+      message: 'We could not sign you in right now. Please try again.',
       code: 'LOGIN_ERROR'
     });
   }
@@ -206,7 +206,7 @@ router.post('/signup', asyncHandler(async (req: Request, res: Response) => {
     if (error instanceof ExternalServiceError) {
       res.status(503).json({
         error: 'Service Unavailable',
-        message: 'Registration service is temporarily unavailable. Downstream identity provider is unreachable.',
+        message: 'We cannot create new accounts right now. Please try again in a few minutes.',
         code: 'AUTH_SERVICE_UNAVAILABLE'
       });
       return;
@@ -227,7 +227,7 @@ router.post('/signup', asyncHandler(async (req: Request, res: Response) => {
 
     res.status(500).json({
       error: 'Internal Server Error',
-      message: 'An unexpected error occurred during registration',
+      message: 'We could not create your account right now. Please try again.',
       code: 'SIGNUP_ERROR'
     });
   }
@@ -245,7 +245,7 @@ router.post('/refresh', asyncHandler(async (req: Request, res: Response) => {
     if (!refreshToken) {
       res.status(401).json({
         error: 'Validation Error',
-        message: 'Refresh token is required',
+        message: 'Your session has ended. Please sign in again.',
         code: 'MISSING_REFRESH_TOKEN'
       });
       return;
@@ -269,7 +269,7 @@ router.post('/refresh', asyncHandler(async (req: Request, res: Response) => {
     if (error instanceof ExternalServiceError) {
       res.status(503).json({
         error: 'Service Unavailable',
-        message: 'Token refresh service is temporarily unavailable.',
+        message: 'We could not keep your session active right now. Please sign in again.',
         code: 'AUTH_SERVICE_UNAVAILABLE'
       });
       return;
@@ -278,7 +278,7 @@ router.post('/refresh', asyncHandler(async (req: Request, res: Response) => {
     if (error instanceof AuthenticationError) {
       res.status(401).json({
         error: 'Token Refresh Failed',
-        message: 'Invalid or expired refresh token',
+        message: 'Your session has expired. Please sign in again.',
         code: 'INVALID_REFRESH_TOKEN'
       });
       return;
@@ -286,7 +286,7 @@ router.post('/refresh', asyncHandler(async (req: Request, res: Response) => {
 
     res.status(500).json({
       error: 'Internal Server Error',
-      message: 'An unexpected error occurred during token refresh',
+      message: 'We could not refresh your session right now. Please sign in again.',
       code: 'REFRESH_ERROR'
     });
   }
@@ -304,7 +304,7 @@ router.get('/me', asyncHandler(async (req: Request, res: Response) => {
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       res.status(401).json({
         error: 'Authentication Required',
-        message: 'No authorization token provided',
+        message: 'Please sign in to continue.',
         code: 'MISSING_TOKEN'
       });
       return;
@@ -328,7 +328,7 @@ router.get('/me', asyncHandler(async (req: Request, res: Response) => {
     if (error instanceof ExternalServiceError) {
       res.status(503).json({
         error: 'Service Unavailable',
-        message: 'User authentication service is temporarily unavailable.',
+        message: 'We cannot check your account right now. Please try again in a moment.',
         code: 'AUTH_SERVICE_UNAVAILABLE'
       });
       return;
@@ -337,7 +337,7 @@ router.get('/me', asyncHandler(async (req: Request, res: Response) => {
     if (error instanceof AuthenticationError) {
       res.status(401).json({
         error: 'Authentication Failed',
-        message: 'Invalid or expired token',
+        message: 'Your session has expired. Please sign in again.',
         code: 'INVALID_TOKEN'
       });
       return;
@@ -345,7 +345,7 @@ router.get('/me', asyncHandler(async (req: Request, res: Response) => {
 
     res.status(500).json({
       error: 'Internal Server Error',
-      message: 'An unexpected error occurred',
+      message: 'We could not load your account details right now. Please try again.',
       code: 'USER_INFO_ERROR'
     });
   }

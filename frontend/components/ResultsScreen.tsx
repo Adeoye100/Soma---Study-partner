@@ -106,12 +106,11 @@ main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-siz
             } else {
                 downloadHtmlReport();
             }
-        } catch (error) {
-            console.error('[ResultsScreen] Report download failed:', error);
+        } catch {
             try {
                 downloadHtmlReport();
             } catch {
-                setDownloadError('The report could not be downloaded. Please try again.');
+                setDownloadError('We could not download your report right now. Please try again.');
             }
         } finally {
             setIsDownloading(false);

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { authService } from '../services/authService';
+import { humanizeError } from '../utils/errorMessages';
 
 interface ForgotPasswordFormProps {
   onBackToLogin: () => void;
@@ -32,15 +33,14 @@ const ForgotPasswordForm: React.FC<ForgotPasswordFormProps> = ({ onBackToLogin }
       );
       
       if (!success) {
-        throw new Error(error?.message || 'Failed to send reset email');
+        throw new Error(error?.message || 'Could not send reset email');
       }
       
-      setMessage(message || 'Password reset email sent! Please check your inbox.');
+      setMessage(message || 'We sent a password reset link. Check your inbox.');
       setEmail('');
     } catch (error: any) {
       setIsError(true);
-      setMessage(error.message || 'An unknown error occurred during password reset.');
-      console.error('Password reset error:', error);
+      setMessage(humanizeError(error, 'auth_reset'));
     } finally {
       setLoading(false);
     }

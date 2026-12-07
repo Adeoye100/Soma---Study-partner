@@ -40,7 +40,7 @@ router.get('/profile',
       res.json({ message: 'Profile retrieved successfully', profile });
     } catch (error: any) {
       winston.error('Get profile error:', error);
-      res.status(500).json({ error: 'Failed to retrieve profile', message: error.message });
+      res.status(500).json({ error: 'Could not load profile', message: 'We could not load your profile right now. Please try again.' });
     }
   })
 );
@@ -75,7 +75,7 @@ router.patch('/profile',
       res.json({ message: 'Profile updated successfully', profile });
     } catch (error: any) {
       winston.error('Update profile error:', error);
-      res.status(500).json({ error: 'Failed to update profile', message: error.message });
+      res.status(500).json({ error: 'Could not update profile', message: 'We could not save your profile changes right now. Please try again.' });
     }
   })
 );
@@ -105,7 +105,7 @@ router.post('/avatar',
       res.json({ message: 'Avatar uploaded successfully', avatarUrl });
     } catch (error: any) {
       winston.error('Avatar upload error:', error);
-      res.status(500).json({ error: 'Failed to upload avatar', message: error.message });
+      res.status(500).json({ error: 'Could not upload photo', message: 'We could not update your profile picture right now. Please try again.' });
     }
   })
 );

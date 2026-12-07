@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { body, param, query, validationResult } from 'express-validator';
 import { ValidationError } from './errorHandler';
+import { logger } from '@/shared/utils/logger';
 
 /**
  * Request Validation Middleware
@@ -25,7 +26,19 @@ export const checkValidationResult = (
       location: error.type === 'field' ? error.location : 'body'
     }));
 
-    throw new ValidationError('Validation failed', {
+    logger.warn('[requestValidator] Validation failed', {
+      method: req.method,
+      path: req.originalUrl || req.path,
+      ip: req.ip,
+      errors: formattedErrors,
+    });
+
+    const primaryMessage =
+      typeof formattedErrors[0]?.message === 'string' && formattedErrors[0].message.trim().length > 0
+        ? formattedErrors[0].message
+        : 'Please check your details and try again.';
+
+    throw new ValidationError(primaryMessage, {
       errors: formattedErrors,
       totalErrors: errors.array().length
     });
@@ -185,8 +198,8 @@ export const examValidation = {
       .withMessage('Time limit must be between 1 and 300 minutes'),
     body('materials')
       .optional()
-      .isArray({ max: 10 })
-      .withMessage('Materials must be an array with maximum 10 items'),
+      .isArray({ max: 3 })
+      .withMessage('You can attach up to 3 study materials at a time.'),
     body('materials.*.content')
       .notEmpty()
       .withMessage('Material content is required'),

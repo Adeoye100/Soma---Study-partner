@@ -3,7 +3,7 @@ import { User } from '@supabase/supabase-js';
 import { X, Flame, ArrowUpRight, Check } from 'lucide-react';
 import { Avatar, AvatarImage, AvatarFallback } from './Avatar';
 import { getUserAvatarUrl } from '../utils/avatar';
-import { toUserFriendlyError } from '../utils/errorMessages';
+import { humanizeError } from '../utils/errorMessages';
 
 interface ProfileSettingsModalProps {
   user: User;
@@ -62,7 +62,7 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
       await onDisplayNameUpdate(cleaned);
       setSaveStatus('Display name updated.');
     } catch (err) {
-      setErrorMessage(toUserFriendlyError(err, 'Unable to update your display name right now.'));
+      setErrorMessage(humanizeError(err, 'profile_update'));
     } finally {
       setIsSaving(false);
     }

@@ -156,11 +156,18 @@ function makeOrchestrator(authToken: string): ExamOrchestrator {
   );
 }
 
-// Extract the Bearer token from a request — throws 401 if missing.
+const MAX_MATERIALS_PER_EXAM = 3;
+
+// Extract the Bearer token from a request - returns null and sends 401 if missing.
 function requireToken(req: Request, res: Response): string | null {
   const authHeader = req.headers.authorization;
   if (!authHeader?.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'Unauthorized', message: 'Missing authorization header' });
+    logger.warn('[exam] Missing or malformed Bearer token', {
+      method: req.method,
+      path: req.originalUrl || req.path,
+      ip: req.ip,
+    });
+    res.status(401).json({ error: 'Sign in required', message: 'Please sign in to continue.' });
     return null;
   }
   return authHeader.slice(7);
@@ -212,6 +219,19 @@ router.post(
     const userEmail = req.user?.email;
     const { title, topics, subject, description, type, difficulty, numQuestions, timeLimit, materials } = req.body;
 
+    if (Array.isArray(materials) && materials.length > MAX_MATERIALS_PER_EXAM) {
+      logger.warn('[exam/generate] Material count exceeded limit', {
+        userId,
+        count: materials.length,
+        limit: MAX_MATERIALS_PER_EXAM,
+      });
+      return res.status(400).json({
+        error: 'Too many study materials',
+        code: 'MAX_MATERIALS_EXCEEDED',
+        message: 'You can attach up to 3 study materials at a time.',
+      });
+    }
+
     // Enforce 3-exams-per-day cap per student (exempt admin/testing emails are unlimited)
     const quotaCheck = dailyExamLimitService.checkQuota(userId, userEmail);
     res.setHeader('X-Daily-Exam-Limit', quotaCheck.status.isUnlimited ? 'unlimited' : String(quotaCheck.status.limit));
@@ -221,9 +241,9 @@ router.post(
     if (!quotaCheck.allowed) {
       logger.warn('[exam/generate] Daily exam limit reached', { userId, email: userEmail, used: quotaCheck.status.used });
       return res.status(429).json({
-        error: 'Daily exam limit reached',
+        error: 'Daily limit reached',
         code: 'DAILY_EXAM_LIMIT_REACHED',
-        message: `You have reached your daily limit of ${quotaCheck.status.limit} exams. Your quota resets at midnight UTC.`,
+        message: `You have used all ${quotaCheck.status.limit} exams for today. Your daily limit resets at midnight UTC.`,
         quota: quotaCheck.status,
       });
     }
@@ -254,10 +274,10 @@ router.post(
       logger.error('[exam/generate]', { message: error?.message, stack: error?.stack });
       const isTooShort = typeof error?.message === 'string' && error.message.includes('No questions');
       return res.status(500).json({
-        error: 'Exam generation failed',
+        error: 'Could not create exam',
         message: isTooShort
-          ? 'Could not generate enough questions from this material. Try adding more notes or adjusting your settings.'
-          : 'Unable to generate your exam right now. Please try again in a moment.',
+          ? 'We could not build enough questions from that material. Try adding more study notes or fewer questions.'
+          : 'We could not create your exam right now. Wait a moment and try again.',
       });
     }
   })
@@ -322,16 +342,23 @@ router.post(
         return res.status(200).json({ evaluation });
       }
 
+      logger.warn('[exam/evaluate] Missing required evaluation fields', {
+        userId,
+        hasExamId: Boolean(examId),
+        hasAnswers: Boolean(answers),
+        hasQuestions: Array.isArray(questions),
+        hasSingleQuestion: Boolean(question),
+      });
       return res.status(400).json({
-        error: 'Invalid request',
-        message: 'Provide { examId, answers, questions } or { question, answer, correctAnswer }.',
+        error: 'Missing exam details',
+        message: 'Some exam details were missing. Please reload the page and try submitting again.',
       });
     } catch (err: any) {
       logger.error('[exam/evaluate]', { message: err?.message, stack: err?.stack });
       const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
       return res.status(status).json({
-        error: 'Evaluation failed',
-        message: 'Unable to grade your answers right now. Please try again shortly.',
+        error: 'Could not grade answers',
+        message: 'We could not grade your answers right now. Please try submitting again.',
       });
     }
   })

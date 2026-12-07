@@ -38,8 +38,8 @@ export const errorHandler = (
   const clientMessage = isSafeClientError
     ? rawMessage
     : statusCode >= 500
-      ? 'Something went wrong on our end. Please try again shortly.'
-      : 'Your request could not be completed. Please review your input and try again.';
+      ? 'Something went wrong on our side. Please try again in a moment.'
+      : 'We could not finish that request. Check your details and try again.';
 
   // Create sanitized error response for the client (no stack traces or internal details)
   const errorResponse: ErrorResponse = {
