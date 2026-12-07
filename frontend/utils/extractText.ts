@@ -11,6 +11,13 @@ async function getAuthHeaders(explicitToken?: string | null): Promise<Record<str
   return { Authorization: `Bearer ${token}` };
 }
 
+export interface DocumentReplicaSummary {
+  id: string;
+  compressedBytes: number;
+  uncompressedBytes: number;
+  sha256: string;
+}
+
 export interface DocumentExtractionMeta {
   text: string;
   method: string;
@@ -18,6 +25,7 @@ export interface DocumentExtractionMeta {
   pages: number;
   warnings: string[];
   processingTimeMs: number;
+  replica?: DocumentReplicaSummary | null;
 }
 
 export async function extractDocumentWithMeta(
@@ -57,6 +65,17 @@ export async function extractDocumentWithMeta(
   }
 
   const result = data?.data || data;
+  const rawReplica = result?.replica;
+  const replica: DocumentReplicaSummary | null =
+    rawReplica && typeof rawReplica.id === 'string'
+      ? {
+          id: rawReplica.id,
+          compressedBytes: Number(rawReplica.compressedBytes) || 0,
+          uncompressedBytes: Number(rawReplica.uncompressedBytes) || 0,
+          sha256: typeof rawReplica.sha256 === 'string' ? rawReplica.sha256 : '',
+        }
+      : null;
+
   return {
     text: String(extractedText),
     method: typeof result?.method === 'string' ? result.method : 'text-extraction',
@@ -64,6 +83,7 @@ export async function extractDocumentWithMeta(
     pages: typeof result?.pages === 'number' ? result.pages : 1,
     warnings: Array.isArray(result?.warnings) ? result.warnings.filter((warning: unknown): warning is string => typeof warning === 'string') : [],
     processingTimeMs: typeof result?.processingTimeMs === 'number' ? result.processingTimeMs : 0,
+    replica,
   };
 }
 

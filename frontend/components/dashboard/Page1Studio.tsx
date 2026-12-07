@@ -18,6 +18,7 @@ import { ExamConfig, ExamType, Difficulty, TimeIntensity, Material, Question } f
 import { generateExam, getDailyExamQuota, DailyExamQuota } from '../../services/geminiService';
 import { extractDocumentWithMeta } from '../../utils/extractText';
 import { humanizeError } from '../../utils/errorMessages';
+import { hydrateMaterialContent, saveBrowserMaterial } from '../../utils/browserMaterialStore';
 import { UploadedFileRecord } from './types';
 import Loader from '../Loader';
 
@@ -132,7 +133,13 @@ const isTopicOutlineText = (text: string): boolean => {
   return proseSentences.length < 2 && (avgWordsPerLine < 9 || headingOrBulletLines.length / lines.length >= 0.6);
 };
 
-const MAX_MATERIALS = 3;
+const STANDARD_MAX_MATERIALS = 3;
+const STANDARD_MAX_FILE_MB = 50;
+const ADMIN_MAX_FILE_MB = 100;
+const ADMIN_EXEMPT_EMAILS = new Set([
+  'adeoyeopeyemi951@gmail.com',
+  'adeptswe@gmail.com',
+]);
 
 export const Page1Studio: React.FC<Page1StudioProps> = ({
   user,
@@ -190,6 +197,54 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
     };
   }, []);
 
+  // Hydrate large or replica-backed initial material from browser IndexedDB or compressed DB replica
+  useEffect(() => {
+    if (!initialMaterial || initialMaterial.fullContent?.trim()) return;
+    let active = true;
+    void hydrateMaterialContent(initialMaterial).then((hydrated) => {
+      if (!active || !hydrated.fullContent?.trim()) return;
+      setMaterials((prev) => {
+        if (prev.some((m) => m.name === hydrated.name && m.content === hydrated.fullContent)) {
+          return prev;
+        }
+        return [
+          {
+            name: hydrated.name,
+            content: hydrated.fullContent!,
+            mimeType: hydrated.mimeType || hydrated.type || 'text/plain',
+            method: hydrated.method,
+            confidence: hydrated.confidence,
+            pages: hydrated.pages,
+            warnings: hydrated.warnings,
+            processingTimeMs: hydrated.processingTimeMs,
+          },
+          ...prev,
+        ];
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [initialMaterial]);
+
+  const userEmailNormalized = (user.email || '').trim().toLowerCase();
+  const isUnlimitedUser = Boolean(
+    dailyQuota?.isUnlimited ||
+    user.app_metadata?.role === 'admin' ||
+    user.user_metadata?.role === 'admin' ||
+    (userEmailNormalized && ADMIN_EXEMPT_EMAILS.has(userEmailNormalized))
+  );
+  const maxMaterials: number | null = isUnlimitedUser
+    ? null
+    : dailyQuota?.maxMaterials === null
+      ? null
+      : (dailyQuota?.maxMaterials ?? STANDARD_MAX_MATERIALS);
+  const maxFileSizeMb = isUnlimitedUser
+    ? ADMIN_MAX_FILE_MB
+    : (dailyQuota?.maxFileSizeMb ?? STANDARD_MAX_FILE_MB);
+  const maxFileSizeBytes = maxFileSizeMb * 1024 * 1024;
+  const isAtMaterialLimit = maxMaterials !== null && materials.length >= maxMaterials;
+
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Configuration options
@@ -213,19 +268,22 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
 
   // File handling
   const handleProcessFiles = async (files: File[]) => {
-    const remainingSlots = Math.max(0, MAX_MATERIALS - materials.length);
-    if (remainingSlots === 0) {
-      setErrorMessage('You can attach up to 3 study materials at a time. Remove one before adding another.');
-      return;
-    }
-
     const errors: string[] = [];
     let filesToProcess = files;
-    if (files.length > remainingSlots) {
-      filesToProcess = files.slice(0, remainingSlots);
-      errors.push(
-        `You can attach up to ${MAX_MATERIALS} study materials at a time. Only the first ${remainingSlots} ${remainingSlots === 1 ? 'file was' : 'files were'} added.`
-      );
+
+    if (maxMaterials !== null) {
+      const remainingSlots = Math.max(0, maxMaterials - materials.length);
+      if (remainingSlots === 0) {
+        setErrorMessage(`You can attach up to ${maxMaterials} study materials at a time. Remove one before adding another.`);
+        return;
+      }
+
+      if (files.length > remainingSlots) {
+        filesToProcess = files.slice(0, remainingSlots);
+        errors.push(
+          `You can attach up to ${maxMaterials} study materials at a time. Only the first ${remainingSlots} ${remainingSlots === 1 ? 'file was' : 'files were'} added.`
+        );
+      }
     }
 
     const newMaterials: Material[] = [];
@@ -240,8 +298,8 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
           continue;
         }
 
-        if (file.size > 15 * 1024 * 1024) {
-          errors.push(`${file.name} is larger than 15 MB. Try a smaller file.`);
+        if (file.size > maxFileSizeBytes) {
+          errors.push(`${file.name} is larger than ${maxFileSizeMb} MB. Try a smaller file.`);
           continue;
         }
 
@@ -289,19 +347,18 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
             pages: extraction.pages,
             warnings: extraction.warnings,
             processingTimeMs: extraction.processingTimeMs,
+            replicaId: extraction.replica?.id,
+            compressedBytes: extraction.replica?.compressedBytes,
+            contentSha256: extraction.replica?.sha256,
+            hasBrowserBlob: true,
+            storedInBrowser: true,
           };
 
           if (onFileUploaded) {
             onFileUploaded(fileRecord);
           }
 
-          try {
-            const saved = localStorage.getItem('soma_uploaded_files');
-            const list: UploadedFileRecord[] = saved ? JSON.parse(saved) : [];
-            localStorage.setItem('soma_uploaded_files', JSON.stringify([fileRecord, ...list]));
-          } catch {
-            // ignore local history persistence errors
-          }
+          await saveBrowserMaterial(fileRecord, file);
         } catch (err) {
           const reason = humanizeError(err, 'file_upload');
           errors.push(`${file.name}: ${reason}`);
@@ -318,7 +375,10 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
       setErrorMessage(null);
     }
 
-    setMaterials(prev => [...prev, ...newMaterials].slice(0, MAX_MATERIALS));
+    setMaterials(prev => {
+      const combined = [...prev, ...newMaterials];
+      return maxMaterials !== null ? combined.slice(0, maxMaterials) : combined;
+    });
   };
 
   const handleDrop = async (e: React.DragEvent) => {
@@ -344,8 +404,8 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
       return;
     }
 
-    if (materials.length > MAX_MATERIALS) {
-      setErrorMessage('You can attach up to 3 study materials at a time. Remove one before starting.');
+    if (maxMaterials !== null && materials.length > maxMaterials) {
+      setErrorMessage(`You can attach up to ${maxMaterials} study materials at a time. Remove one before starting.`);
       return;
     }
 
@@ -472,7 +532,11 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
             <div className="flex flex-col gap-2 pt-2 border-t border-border">
               <div className="flex items-center justify-between text-[11px] font-mono text-text-3">
                 <span>Attached materials</span>
-                <span>{materials.length}/{MAX_MATERIALS} files</span>
+                <span>
+                  {maxMaterials !== null
+                    ? `${materials.length}/${maxMaterials} files`
+                    : `${materials.length} ${materials.length === 1 ? 'file' : 'files'} attached`}
+                </span>
               </div>
               <div className="flex flex-wrap gap-2">
                 {materials.map((mat, idx) => {
@@ -537,7 +601,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                 type="file"
                 multiple
                 accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp"
-                disabled={isExtracting || materials.length >= MAX_MATERIALS}
+                disabled={isExtracting || isAtMaterialLimit}
                 onChange={(e) => {
                   if (e.target.files && e.target.files.length > 0) {
                     void handleProcessFiles(Array.from(e.target.files));
@@ -549,22 +613,24 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={isExtracting || materials.length >= MAX_MATERIALS}
+                disabled={isExtracting || isAtMaterialLimit}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 bg-surface-2 hover:bg-surface-3 text-text-2 hover:text-text-1 border border-border transition-colors font-medium disabled:opacity-50 disabled:cursor-not-allowed"
                 title={
                   isExtracting
                     ? 'Extracting text from the selected file'
-                    : materials.length >= MAX_MATERIALS
-                      ? 'Maximum of 3 study materials attached. Remove one to add another.'
-                      : 'Attach up to 3 study files (PDF, DOCX, TXT, MD, Images)'
+                    : isAtMaterialLimit
+                      ? `Maximum of ${maxMaterials} study materials attached. Remove one to add another.`
+                      : maxMaterials !== null
+                        ? `Attach up to ${maxMaterials} study files (up to ${maxFileSizeMb} MB each)`
+                        : `Attach study files (up to ${maxFileSizeMb} MB each)`
                 }
               >
                 {isExtracting ? <LoaderCircle className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
                 <span>
                   {isExtracting
                     ? 'Extracting'
-                    : materials.length >= MAX_MATERIALS
-                      ? `Max ${MAX_MATERIALS} Files`
+                    : isAtMaterialLimit
+                      ? `Max ${maxMaterials} Files`
                       : 'Attach Files'}
                 </span>
               </button>

@@ -15,6 +15,13 @@ import {
 } from 'lucide-react';
 import { ExamResult } from '../../types';
 import { UploadedFileRecord } from './types';
+import {
+  deleteBrowserMaterial,
+  hydrateMaterialContent,
+  listBrowserMaterials,
+  syncRemoteReplicasToBrowser,
+} from '../../utils/browserMaterialStore';
+import { getAuthToken } from '../../services/authToken';
 
 interface Page3HistoryProps {
   history: ExamResult[];
@@ -33,8 +40,9 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [uploadedFiles, setUploadedFiles] = useState<UploadedFileRecord[]>([]);
 
-  // Load uploaded files from localStorage
+  // Load uploaded files synchronously from localStorage, then hydrate from browser IndexedDB and synced database replicas
   useEffect(() => {
+    let active = true;
     try {
       const saved = localStorage.getItem('soma_uploaded_files');
       if (saved) {
@@ -73,16 +81,44 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
     } catch {
       // ignore
     }
+
+    void (async () => {
+      try {
+        const local = await listBrowserMaterials();
+        if (active && local.length > 0) {
+          setUploadedFiles(local);
+        }
+        const token = await getAuthToken().catch(() => null);
+        if (token) {
+          const synced = await syncRemoteReplicasToBrowser(token);
+          if (active && synced.length > 0) {
+            setUploadedFiles(synced);
+          }
+        }
+      } catch {
+        // ignore background hydration errors
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const handleDeleteFile = (id: string) => {
-    const updated = uploadedFiles.filter((f) => f.id !== id);
+  const handleDeleteFile = (file: UploadedFileRecord) => {
+    const updated = uploadedFiles.filter((f) => f.id !== file.id);
     setUploadedFiles(updated);
-    try {
-      localStorage.setItem('soma_uploaded_files', JSON.stringify(updated));
-    } catch {
-      // ignore
+    void deleteBrowserMaterial(file.id, file.replicaId);
+  };
+
+  const handleLaunchFromFile = (file: UploadedFileRecord) => {
+    if (typeof file.fullContent === 'string' && file.fullContent.trim().length > 0) {
+      onStartNewExam(file);
+      return;
     }
+    void hydrateMaterialContent(file).then((hydrated) => {
+      onStartNewExam(hydrated);
+    });
   };
 
   const formatFileSize = (bytes: number): string => {
@@ -312,10 +348,22 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-3 text-xs font-mono text-text-3">
+                    <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-text-3">
                       <span>{formatFileSize(file.size)}</span>
                       <span>·</span>
                       <span>Uploaded {formatDateTime(file.uploadedAt)}</span>
+                      {file.storedInBrowser && (
+                        <>
+                          <span>·</span>
+                          <span>[Browser]</span>
+                        </>
+                      )}
+                      {typeof file.compressedBytes === 'number' && file.compressedBytes > 0 && (
+                        <>
+                          <span>·</span>
+                          <span>[Synced {formatFileSize(file.compressedBytes)}]</span>
+                        </>
+                      )}
                     </div>
 
                     <p className="text-xs text-text-2 line-clamp-2 mt-1">
@@ -327,7 +375,7 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
                 <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
                   <button
                     type="button"
-                    onClick={() => onStartNewExam(file)}
+                    onClick={() => handleLaunchFromFile(file)}
                     className="flex items-center gap-1.5 px-3 py-2 bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-all"
                     title="Generate personalized exam from this file"
                   >
@@ -337,7 +385,7 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => handleDeleteFile(file.id)}
+                    onClick={() => handleDeleteFile(file)}
                     className="p-2 text-text-3 hover:text-red-400 hover:bg-surface-2 border border-border transition-colors"
                     title="Delete file"
                     aria-label="Delete file"

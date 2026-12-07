@@ -9,30 +9,69 @@ import { config } from '@/config';
 import { logger } from '@/shared/utils/logger';
 import { googleVisionService } from '@/services/googleVisionService';
 import { officeDocumentService } from '../services/officeDocumentService';
+import {
+  dailyExamLimitService,
+  STANDARD_MAX_FILE_SIZE_BYTES,
+  ADMIN_MAX_FILE_SIZE_BYTES,
+  STANDARD_MAX_FILE_SIZE_MB,
+  ADMIN_MAX_FILE_SIZE_MB,
+} from '@/services/dailyExamLimitService';
 
 const router = Router();
 
-// Multer config - expanded to support Office documents
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: {
-    fileSize: 25 * 1024 * 1024  // 25MB for larger Office documents
-  },
-  fileFilter: (req, file, cb) => {
-    const allowed = [
-      'pdf', 'txt', 'md',                                    // Basic documents
-      'jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'tiff', 'tif',  // Images
-      'pptx', 'ppt', 'docx', 'doc'                          // Office documents
-    ];
-    const ext = file.originalname.split('.').pop()?.toLowerCase();
-    
-    if (allowed.includes(ext ?? '')) {
-      cb(null, true);
-    } else {
-      cb(new Error(`File type .${ext} not supported. Supported formats: ${allowed.join(', ')}`));
-    }
+const documentFileFilter: multer.Options['fileFilter'] = (_req, file, cb) => {
+  const allowed = [
+    'pdf', 'txt', 'md',                                    // Basic documents
+    'jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'tiff', 'tif',  // Images
+    'pptx', 'ppt', 'docx', 'doc'                          // Office documents
+  ];
+  const ext = file.originalname.split('.').pop()?.toLowerCase();
+
+  if (allowed.includes(ext ?? '')) {
+    cb(null, true);
+  } else {
+    cb(new Error('We cannot read this file type yet. Please upload a supported document or image.'));
   }
+};
+
+const standardUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: STANDARD_MAX_FILE_SIZE_BYTES },
+  fileFilter: documentFileFilter,
 });
+
+const adminUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: ADMIN_MAX_FILE_SIZE_BYTES },
+  fileFilter: documentFileFilter,
+});
+
+const handleDocumentUpload = (req: Request, res: Response, next: (err?: any) => void) => {
+  const user = (req as AuthenticatedRequest).user;
+  const isExempt = dailyExamLimitService.isExemptUser(user);
+  const activeUpload = isExempt ? adminUpload : standardUpload;
+  const maxMb = isExempt ? ADMIN_MAX_FILE_SIZE_MB : STANDARD_MAX_FILE_SIZE_MB;
+
+  activeUpload.single('file')(req, res, (err: any) => {
+    if (!err) return next();
+    logger.warn('[documents] Upload rejected', {
+      code: err?.code,
+      message: err?.message,
+      userId: user?.id,
+      isExempt,
+    });
+    if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(400).json({
+        error: 'File too large',
+        message: `That file is larger than ${maxMb} MB. Please upload a smaller file.`,
+      });
+    }
+    return res.status(400).json({
+      error: 'Upload rejected',
+      message: err.message || 'We could not accept that file. Please try another one.',
+    });
+  });
+};
 
 /**
  * @route   POST /api/documents/upload
@@ -41,7 +80,7 @@ const upload = multer({
  */
 router.post('/upload',
   authMiddleware,
-  upload.single('file'),
+  handleDocumentUpload,
   asyncHandler(async (req: Request, res: Response): Promise<any> => {
     const file = (req as any).file
     const userId = (req as any).user?.id
@@ -95,7 +134,7 @@ router.post('/upload',
 router.post(
   '/extract-text',
   authMiddleware,
-  upload.single('file'),
+  handleDocumentUpload,
   asyncHandler(async (req: Request, res: Response): Promise<any> => {
     const processingStartTime = Date.now();
     

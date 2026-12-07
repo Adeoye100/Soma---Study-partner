@@ -304,17 +304,29 @@ describe('Exam Routes (Clerk RS256 Authentication)', () => {
     expect(record.evaluations[0].topic).toBe('MySQL Storage Engines');
   });
 
-  it('accepts up to 3 study materials and rejects exam generation with more than 3', async () => {
-    const token = signClerkToken('user_max_materials_test', 'adeptswe@gmail.com');
+  it('caps regular students at 3 materials while allowing exempt admin accounts unlimited materials', async () => {
+    const studentToken = signClerkToken('user_max_materials_regular', 'student.capped@university.edu');
+    const adminToken = signClerkToken('user_max_materials_admin', 'adeoyeopeyemi951@gmail.com');
+
     const threeMaterials = [1, 2, 3].map((n) => ({
       content: `Study note block number ${n} covering data structures and algorithms.`,
       mimeType: 'text/plain',
       filename: `notes_${n}.txt`,
     }));
 
-    const okRes = await request(app)
+    const studentQuota = await request(app)
+      .get('/api/exam/quota')
+      .set('Authorization', `Bearer ${studentToken}`);
+    expect(studentQuota.status).toBe(200);
+    expect(studentQuota.body.quota).toMatchObject({
+      maxMaterials: 3,
+      maxFileSizeMb: 50,
+      isUnlimited: false,
+    });
+
+    const studentOkRes = await request(app)
       .post('/api/exam/generate')
-      .set('Authorization', `Bearer ${token}`)
+      .set('Authorization', `Bearer ${studentToken}`)
       .send({
         title: 'Three Materials Exam',
         topics: 'Data Structures',
@@ -326,7 +338,7 @@ describe('Exam Routes (Clerk RS256 Authentication)', () => {
         materials: threeMaterials,
       });
 
-    expect(okRes.status).toBe(201);
+    expect(studentOkRes.status).toBe(201);
 
     const fourMaterials = [
       ...threeMaterials,
@@ -337,9 +349,9 @@ describe('Exam Routes (Clerk RS256 Authentication)', () => {
       },
     ];
 
-    const res = await request(app)
+    const studentBlockedRes = await request(app)
       .post('/api/exam/generate')
-      .set('Authorization', `Bearer ${token}`)
+      .set('Authorization', `Bearer ${studentToken}`)
       .send({
         title: 'Four Materials Exam',
         topics: 'Data Structures',
@@ -351,7 +363,42 @@ describe('Exam Routes (Clerk RS256 Authentication)', () => {
         materials: fourMaterials,
       });
 
-    expect(res.status).toBe(400);
-    expect(res.body.message).toBe('You can attach up to 3 study materials at a time.');
+    expect(studentBlockedRes.status).toBe(400);
+    expect(studentBlockedRes.body.message).toBe('You can attach up to 3 study materials at a time.');
+
+    const adminQuota = await request(app)
+      .get('/api/exam/quota')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(adminQuota.status).toBe(200);
+    expect(adminQuota.body.quota).toMatchObject({
+      maxMaterials: null,
+      maxFileSizeMb: 100,
+      isUnlimited: true,
+    });
+
+    const fiveMaterials = [
+      ...fourMaterials,
+      {
+        content: 'Study note block number 5 covering dynamic programming and greedy algorithms.',
+        mimeType: 'text/plain',
+        filename: 'notes_5.txt',
+      },
+    ];
+
+    const adminOkRes = await request(app)
+      .post('/api/exam/generate')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        title: 'Admin Five Materials Exam',
+        topics: 'Algorithms',
+        subject: 'Computer Science',
+        type: 'OBJECTIVE',
+        difficulty: 'medium',
+        numQuestions: 2,
+        timeLimit: 10,
+        materials: fiveMaterials,
+      });
+
+    expect(adminOkRes.status).toBe(201);
   });
 });

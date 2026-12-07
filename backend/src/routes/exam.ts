@@ -185,7 +185,8 @@ router.get(
   asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     const userId = req.user!.id;
     const email = req.user?.email;
-    const quota = dailyExamLimitService.getQuotaStatus(userId, email);
+    const role = req.user?.role;
+    const quota = dailyExamLimitService.getQuotaStatus(userId, email, new Date(), role);
 
     res.setHeader('X-Daily-Exam-Limit', quota.isUnlimited ? 'unlimited' : String(quota.limit));
     res.setHeader('X-Daily-Exam-Remaining', quota.isUnlimited ? 'unlimited' : String(quota.remaining));
@@ -217,9 +218,11 @@ router.post(
     if (!token) return;
     const userId = req.user!.id;
     const userEmail = req.user?.email;
+    const userRole = req.user?.role;
+    const isExempt = dailyExamLimitService.isExemptUser(req.user);
     const { title, topics, subject, description, type, difficulty, numQuestions, timeLimit, materials } = req.body;
 
-    if (Array.isArray(materials) && materials.length > MAX_MATERIALS_PER_EXAM) {
+    if (!isExempt && Array.isArray(materials) && materials.length > MAX_MATERIALS_PER_EXAM) {
       logger.warn('[exam/generate] Material count exceeded limit', {
         userId,
         count: materials.length,
@@ -233,7 +236,7 @@ router.post(
     }
 
     // Enforce 3-exams-per-day cap per student (exempt admin/testing emails are unlimited)
-    const quotaCheck = dailyExamLimitService.checkQuota(userId, userEmail);
+    const quotaCheck = dailyExamLimitService.checkQuota(userId, userEmail, new Date(), userRole);
     res.setHeader('X-Daily-Exam-Limit', quotaCheck.status.isUnlimited ? 'unlimited' : String(quotaCheck.status.limit));
     res.setHeader('X-Daily-Exam-Remaining', quotaCheck.status.isUnlimited ? 'unlimited' : String(quotaCheck.status.remaining));
     res.setHeader('X-Daily-Exam-Unlimited', String(quotaCheck.status.isUnlimited));
@@ -252,7 +255,7 @@ router.post(
       const output = await makeOrchestrator(token).generate({
         userId, title, topics, subject, description, type, difficulty, numQuestions, timeLimit, materials,
       });
-      const updatedQuota = dailyExamLimitService.recordExamGenerated(userId, userEmail);
+      const updatedQuota = dailyExamLimitService.recordExamGenerated(userId, userEmail, new Date(), userRole);
       res.setHeader('X-Daily-Exam-Remaining', updatedQuota.isUnlimited ? 'unlimited' : String(updatedQuota.remaining));
 
       return res.status(201).json({

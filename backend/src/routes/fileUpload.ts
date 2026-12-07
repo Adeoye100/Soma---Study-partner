@@ -1,14 +1,22 @@
 import { Router, Request, Response } from 'express';
 import { asyncHandler } from '@/middleware/errorHandler';
-import { AuthenticatedRequest } from '@/middleware/auth';
+import { AuthenticatedRequest, optionalAuthMiddleware } from '@/middleware/auth';
 import { SecureFileProcessor, FileProcessorConfig } from '@/services/file-processing';
+import {
+  dailyExamLimitService,
+  STANDARD_MAX_MATERIALS,
+  STANDARD_MAX_FILE_SIZE_BYTES,
+  ADMIN_MAX_FILE_SIZE_BYTES,
+  STANDARD_MAX_FILE_SIZE_MB,
+  ADMIN_MAX_FILE_SIZE_MB,
+} from '@/services/dailyExamLimitService';
 import multer from 'multer';
 import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import config from '@/config';
 import { logger } from '@/shared/utils/logger';
 
-const MAX_MATERIALS_PER_UPLOAD = 3;
+const MAX_MATERIALS_PER_UPLOAD = STANDARD_MAX_MATERIALS;
 
 const router = Router();
 
@@ -40,23 +48,39 @@ const fileFilter = (req: any, file: any, cb: multer.FileFilterCallback) => {
   }
 };
 
-const upload = multer({
+const standardUpload = multer({
   storage,
   limits: {
-    fileSize: fileProcessorConfig.maxFileSize,
+    fileSize: STANDARD_MAX_FILE_SIZE_BYTES,
     files: MAX_MATERIALS_PER_UPLOAD
   },
   fileFilter
 });
 
+const adminUpload = multer({
+  storage,
+  limits: {
+    fileSize: ADMIN_MAX_FILE_SIZE_BYTES,
+  },
+  fileFilter
+});
+
 const handleMultiUpload = (req: Request, res: Response, next: (err?: any) => void) => {
-  upload.array('files', MAX_MATERIALS_PER_UPLOAD)(req, res, (err: any) => {
+  const user = (req as AuthenticatedRequest).user;
+  const isExempt = dailyExamLimitService.isExemptUser(user);
+  const uploader = isExempt
+    ? adminUpload.array('files')
+    : standardUpload.array('files', MAX_MATERIALS_PER_UPLOAD);
+  const maxMb = isExempt ? ADMIN_MAX_FILE_SIZE_MB : STANDARD_MAX_FILE_SIZE_MB;
+
+  uploader(req, res, (err: any) => {
     if (!err) return next();
     logger.warn('[fileUpload/upload] Multi-file upload rejected', {
       code: err?.code,
       field: err?.field,
       message: err?.message,
-      userId: (req as any).user?.id,
+      userId: user?.id,
+      isExempt,
     });
     if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_COUNT') {
       res.status(400).json({
@@ -70,7 +94,7 @@ const handleMultiUpload = (req: Request, res: Response, next: (err?: any) => voi
       res.status(400).json({
         error: 'File too large',
         code: 'FILE_TOO_LARGE',
-        message: 'One of those files is too large. Please upload a smaller file.'
+        message: `One of those files is larger than ${maxMb} MB. Please upload a smaller file.`
       });
       return;
     }
@@ -81,7 +105,36 @@ const handleMultiUpload = (req: Request, res: Response, next: (err?: any) => voi
   });
 };
 
-router.post('/upload', handleMultiUpload, asyncHandler(async (req: Request, res: Response) => {
+const handleSingleUpload = (req: Request, res: Response, next: (err?: any) => void) => {
+  const user = (req as AuthenticatedRequest).user;
+  const isExempt = dailyExamLimitService.isExemptUser(user);
+  const activeUpload = isExempt ? adminUpload : standardUpload;
+  const maxMb = isExempt ? ADMIN_MAX_FILE_SIZE_MB : STANDARD_MAX_FILE_SIZE_MB;
+
+  activeUpload.single('file')(req, res, (err: any) => {
+    if (!err) return next();
+    logger.warn('[fileUpload/upload/single] Single upload rejected', {
+      code: err?.code,
+      message: err?.message,
+      userId: user?.id,
+      isExempt,
+    });
+    if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+      res.status(400).json({
+        error: 'File too large',
+        code: 'FILE_TOO_LARGE',
+        message: `That file is larger than ${maxMb} MB. Please upload a smaller file.`
+      });
+      return;
+    }
+    res.status(400).json({
+      error: 'Upload rejected',
+      message: 'We could not accept that file. Please check the file type and try again.'
+    });
+  });
+};
+
+router.post('/upload', optionalAuthMiddleware, handleMultiUpload, asyncHandler(async (req: Request, res: Response) => {
   const files = (req as any).files as any[];
   const userId = (req as any).user?.id;
   const correlationId = req.headers['x-correlation-id'] as string || uuidv4();
@@ -176,7 +229,7 @@ router.post('/upload', handleMultiUpload, asyncHandler(async (req: Request, res:
   res.status(errors.length > 0 ? 207 : 201).json(response);
 }));
 
-router.post('/upload/single', upload.single('file'), asyncHandler(async (req: Request, res: Response) => {
+router.post('/upload/single', optionalAuthMiddleware, handleSingleUpload, asyncHandler(async (req: Request, res: Response) => {
   const file = req.file;
   const userId = (req as AuthenticatedRequest).user?.id;
   const correlationId = req.headers['x-correlation-id'] as string || uuidv4();

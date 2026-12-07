@@ -318,4 +318,101 @@ describe('Page1Studio file upload (Clerk-authenticated user)', () => {
     const extractCalls = fetchSpy.mock.calls.filter(([u]) => String(u).includes('/api/documents/extract-text'));
     expect(extractCalls).toHaveLength(3);
   });
+
+  it('allows regular users up to 50 MB per file and blocks files above 50 MB', async () => {
+    fetchSpy.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/exam/quota')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            quota: { limit: 3, used: 0, remaining: 3, isUnlimited: false, maxMaterials: 3, maxFileSizeMb: 50 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            text: 'Medium textbook chapter covering operating systems scheduling algorithms.',
+            method: 'plain-text',
+            confidence: 1,
+            pages: 1,
+            warnings: [],
+            processingTimeMs: 40,
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    render(<Page1Studio user={clerkMappedUser} onExamStart={vi.fn()} />);
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const twentyMbFile = new File(['notes'], 'twenty_mb.txt', { type: 'text/plain' });
+    Object.defineProperty(twentyMbFile, 'size', { value: 20 * 1024 * 1024 });
+
+    const fiftyOneMbFile = new File(['notes'], 'fifty_one_mb.txt', { type: 'text/plain' });
+    Object.defineProperty(fiftyOneMbFile, 'size', { value: 51 * 1024 * 1024 });
+
+    fireEvent.change(fileInput, { target: { files: [twentyMbFile, fiftyOneMbFile] } });
+
+    expect(await screen.findByText('twenty_mb.txt')).toBeInTheDocument();
+    expect(await screen.findByText(/fifty_one_mb\.txt is larger than 50 MB/i)).toBeInTheDocument();
+    expect(screen.queryByText('fifty_one_mb.txt')).not.toBeInTheDocument();
+  });
+
+  it('exempts admin accounts from the 3-material cap and 50 MB limit (up to 100 MB)', async () => {
+    const adminUser = {
+      ...clerkMappedUser,
+      id: 'user_admin_1',
+      email: 'adeoyeopeyemi951@gmail.com',
+    } as unknown as User;
+
+    fetchSpy.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/exam/quota')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            quota: { limit: null, used: 0, remaining: null, isUnlimited: true, maxMaterials: null, maxFileSizeMb: 100 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            text: 'Admin study notes covering distributed systems and consensus protocols.',
+            method: 'plain-text',
+            confidence: 1,
+            pages: 1,
+            warnings: [],
+            processingTimeMs: 30,
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    render(<Page1Studio user={adminUser} onExamStart={vi.fn()} />);
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const files = [1, 2, 3, 4].map((n) => {
+      const f = new File([`admin notes ${n}`], `admin_ch${n}.txt`, { type: 'text/plain' });
+      Object.defineProperty(f, 'size', { value: 60 * 1024 * 1024 });
+      return f;
+    });
+
+    fireEvent.change(fileInput, { target: { files } });
+
+    expect(await screen.findByText('admin_ch4.txt')).toBeInTheDocument();
+    expect(screen.getByText('4 files attached')).toBeInTheDocument();
+    expect(screen.queryByText(/up to 3 study materials/i)).not.toBeInTheDocument();
+
+    const extractCalls = fetchSpy.mock.calls.filter(([u]) => String(u).includes('/api/documents/extract-text'));
+    expect(extractCalls).toHaveLength(4);
+  });
 });

@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { logger } from '@/shared/utils/logger';
+import { dailyExamLimitService, STANDARD_MAX_MATERIALS } from '@/services/dailyExamLimitService';
 
 export interface ValidationRule {
   field: string;
@@ -7,7 +8,7 @@ export interface ValidationRule {
   minLength?: number;
   maxLength?: number;
   pattern?: RegExp;
-  custom?: (value: any) => { valid: boolean; message?: string };
+  custom?: (value: any, req?: Request) => { valid: boolean; message?: string };
 }
 
 export interface RequestValidationOptions {
@@ -89,7 +90,7 @@ export class RequestValidator {
   /**
    * Validate request content
    */
-  validateContent(content: any): { valid: boolean; errors: ValidationError[]; sanitized?: any } {
+  validateContent(content: any, req?: Request): { valid: boolean; errors: ValidationError[]; sanitized?: any } {
     const errors: ValidationError[] = [];
     let sanitized = content;
     
@@ -106,7 +107,7 @@ export class RequestValidator {
     
     // Validate individual fields first so specific field errors take priority
     if (this.options.rules && Array.isArray(this.options.rules)) {
-      const validationErrors = this.validateFields(content, this.options.rules);
+      const validationErrors = this.validateFields(content, this.options.rules, req);
       errors.push(...validationErrors);
     }
 
@@ -139,7 +140,7 @@ export class RequestValidator {
   /**
    * Validate individual fields based on rules
    */
-  private validateFields(data: any, rules: ValidationRule[]): ValidationError[] {
+  private validateFields(data: any, rules: ValidationRule[], req?: Request): ValidationError[] {
     const errors: ValidationError[] = [];
     
     for (const rule of rules) {
@@ -195,7 +196,7 @@ export class RequestValidator {
       
       // Custom validation
       if (rule.custom) {
-        const customResult = rule.custom(value);
+        const customResult = rule.custom(value, req);
         if (!customResult.valid) {
           errors.push({
             field: rule.field,
@@ -292,7 +293,7 @@ export function createValidationMiddleware(options: RequestValidationOptions) {
   return (req: Request, res: Response, next: NextFunction) => {
     try {
       const content = req.body || req.query || req.params;
-      const validation = validator.validateContent(content);
+      const validation = validator.validateContent(content, req);
 
       if (!validation.valid) {
         const errorResponse = validator.generateErrorResponse(validation.errors);
@@ -376,10 +377,15 @@ export const examGenerationValidation = createValidationMiddleware({
     {
       field: 'materials',
       required: false,
-      custom: (value) => ({
-        valid: value === undefined || (Array.isArray(value) && value.length <= 3),
-        message: 'You can attach up to 3 study materials at a time.'
-      })
+      custom: (value, req) => {
+        const isExempt = dailyExamLimitService.isExemptUser((req as any)?.user);
+        return {
+          valid:
+            value === undefined ||
+            (Array.isArray(value) && (isExempt || value.length <= STANDARD_MAX_MATERIALS)),
+          message: `You can attach up to ${STANDARD_MAX_MATERIALS} study materials at a time.`
+        };
+      }
     }
   ],
   sanitize: true,

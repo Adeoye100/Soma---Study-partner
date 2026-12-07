@@ -30,6 +30,7 @@ jest.mock('pdf-parse', () => {
 });
 
 import documentsRouter from './documents-free';
+import { materialReplicaService } from '@/services/materialReplicaService';
 
 /**
  * Build a minimal standards-compliant single-page PDF 1.4 buffer containing selectable text.
@@ -249,4 +250,101 @@ describe('POST /api/documents/extract-text (Clerk JWT + PDF extraction)', () => 
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/temporarily paused/i);
   });
+
+  it('stores a compressed replica on upload and round-trips it with owner isolation', async () => {
+    materialReplicaService.resetForTesting();
+    const ownerJwt = jwt.sign(
+      { sub: 'user_replica_owner', email: 'owner@somma.app', sid: 'sess_rep_1' },
+      privateKey,
+      { algorithm: 'RS256', expiresIn: '5m', keyid: 'test_kid_1' }
+    );
+    const otherJwt = jwt.sign(
+      { sub: 'user_replica_other', email: 'other@somma.app', sid: 'sess_rep_2' },
+      privateKey,
+      { algorithm: 'RS256', expiresIn: '5m', keyid: 'test_kid_1' }
+    );
+
+    const largeNotes = Array.from({ length: 80 }, (_, idx) => (
+      `Section ${idx + 1}: ACID database transactions guarantee atomicity, consistency, isolation, and durability.`
+    )).join('\n');
+
+    const uploadRes = await request(app)
+      .post('/api/documents/extract-text')
+      .set('Authorization', `Bearer ${ownerJwt}`)
+      .attach('file', Buffer.from(largeNotes, 'utf8'), {
+        filename: 'acid_notes.txt',
+        contentType: 'text/plain',
+      });
+
+    expect(uploadRes.status).toBe(200);
+    expect(uploadRes.body.data.replica).toBeDefined();
+    expect(uploadRes.body.data.replica.compressedBytes).toBeGreaterThan(0);
+    expect(uploadRes.body.data.replica.compressedBytes).toBeLessThan(uploadRes.body.data.replica.uncompressedBytes);
+
+    const replicaId = uploadRes.body.data.replica.id;
+
+    const listRes = await request(app)
+      .get('/api/documents/replicas')
+      .set('Authorization', `Bearer ${ownerJwt}`);
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.replicas).toHaveLength(1);
+    expect(listRes.body.replicas[0].id).toBe(replicaId);
+
+    const getRes = await request(app)
+      .get(`/api/documents/replicas/${replicaId}`)
+      .set('Authorization', `Bearer ${ownerJwt}`);
+    expect(getRes.status).toBe(200);
+    expect(getRes.body.replica.extractedText).toBe(uploadRes.body.extractedText);
+    expect(getRes.body.replica.extractedText).toContain('Section 1: ACID database transactions');
+    expect(getRes.body.replica.extractedText).toContain('Section 80: ACID database transactions');
+
+    const otherGetRes = await request(app)
+      .get(`/api/documents/replicas/${replicaId}`)
+      .set('Authorization', `Bearer ${otherJwt}`);
+    expect(otherGetRes.status).toBe(404);
+
+    const deleteRes = await request(app)
+      .delete(`/api/documents/replicas/${replicaId}`)
+      .set('Authorization', `Bearer ${ownerJwt}`);
+    expect(deleteRes.status).toBe(200);
+    expect(deleteRes.body.deleted).toBe(true);
+  });
+
+  it('enforces a 50 MB file size cap for regular users and allows up to 100 MB for admin accounts', async () => {
+    const regularJwt = jwt.sign(
+      { sub: 'user_size_regular', email: 'regular.user@somma.app', sid: 'sess_size_1' },
+      privateKey,
+      { algorithm: 'RS256', expiresIn: '5m', keyid: 'test_kid_1' }
+    );
+    const adminJwt = jwt.sign(
+      { sub: 'user_size_admin', email: 'adeoyeopeyemi951@gmail.com', sid: 'sess_size_2' },
+      privateKey,
+      { algorithm: 'RS256', expiresIn: '5m', keyid: 'test_kid_1' }
+    );
+
+    const fiftyOneMb = Buffer.alloc(51 * 1024 * 1024, 'A');
+
+    const regularRes = await request(app)
+      .post('/api/documents/extract-text')
+      .set('Authorization', `Bearer ${regularJwt}`)
+      .attach('file', fiftyOneMb, {
+        filename: 'huge_notes.txt',
+        contentType: 'text/plain',
+      });
+
+    expect(regularRes.status).toBe(400);
+    expect(regularRes.body.code).toBe('FILE_TOO_LARGE');
+    expect(regularRes.body.error).toMatch(/50 MB/i);
+
+    const adminRes = await request(app)
+      .post('/api/documents/extract-text')
+      .set('Authorization', `Bearer ${adminJwt}`)
+      .attach('file', fiftyOneMb, {
+        filename: 'admin_huge_notes.txt',
+        contentType: 'text/plain',
+      });
+
+    expect(adminRes.status).toBe(200);
+    expect(adminRes.body.success).toBe(true);
+  }, 20000);
 });

@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { body, param, query, validationResult } from 'express-validator';
 import { ValidationError } from './errorHandler';
 import { logger } from '@/shared/utils/logger';
+import { dailyExamLimitService, STANDARD_MAX_MATERIALS } from '@/services/dailyExamLimitService';
 
 /**
  * Request Validation Middleware
@@ -198,8 +199,16 @@ export const examValidation = {
       .withMessage('Time limit must be between 1 and 300 minutes'),
     body('materials')
       .optional()
-      .isArray({ max: 3 })
-      .withMessage('You can attach up to 3 study materials at a time.'),
+      .isArray()
+      .withMessage('Study materials must be provided as a list.')
+      .bail()
+      .custom((value, { req }) => {
+        const isExempt = dailyExamLimitService.isExemptUser((req as any)?.user);
+        if (!isExempt && Array.isArray(value) && value.length > STANDARD_MAX_MATERIALS) {
+          throw new Error(`You can attach up to ${STANDARD_MAX_MATERIALS} study materials at a time.`);
+        }
+        return true;
+      }),
     body('materials.*.content')
       .notEmpty()
       .withMessage('Material content is required'),

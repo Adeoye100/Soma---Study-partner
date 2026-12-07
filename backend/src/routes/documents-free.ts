@@ -2,56 +2,83 @@ import { Router, Request, Response } from 'express';
 import multer from 'multer';
 import rateLimit from 'express-rate-limit';
 import { asyncHandler } from '@/middleware/errorHandler';
-import { authMiddleware } from '@/middleware/auth';
+import { authMiddleware, AuthenticatedRequest } from '@/middleware/auth';
 import { freeOcrService, ExtractionResult } from '@/services/file-processing/FreeOcrService';
 import { FileSecurityValidator, createFileValidationConfig } from '@/services/file-processing/FileSecurityValidator';
+import {
+  dailyExamLimitService,
+  STANDARD_MAX_FILE_SIZE_BYTES,
+  ADMIN_MAX_FILE_SIZE_BYTES,
+  STANDARD_MAX_FILE_SIZE_MB,
+  ADMIN_MAX_FILE_SIZE_MB,
+} from '@/services/dailyExamLimitService';
+import { materialReplicaService } from '@/services/materialReplicaService';
 import { logger } from '@/shared/utils/logger';
 
 const router = Router();
 
-// File upload rate limiter: max 40 uploads per hour per user/IP
+// File upload rate limiter: max 40 uploads per hour per regular user/IP (exempt accounts bypass)
 const uploadLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 40,
   message: { error: 'You have uploaded several files in a short time. Wait a bit and try again.' },
   standardHeaders: true,
   legacyHeaders: false,
+  skip: (req) => dailyExamLimitService.isExemptUser((req as AuthenticatedRequest).user),
 });
 
-const MAX_UPLOAD_SIZE_BYTES = 15 * 1024 * 1024; // 15MB limit (aligned with frontend)
-
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_UPLOAD_SIZE_BYTES },
-  fileFilter: (_req, file, cb) => {
-    const allowed = ['pdf', 'docx', 'txt', 'md', 'png', 'jpg', 'jpeg', 'webp'];
-    const ext = file.originalname.split('.').pop()?.toLowerCase();
-    if (allowed.includes(ext ?? '')) {
-      cb(null, true);
-    } else if (ext === 'pptx' || ext === 'ppt') {
-      cb(new Error('PowerPoint uploads are temporarily paused. Save your slides as a PDF, or upload a Word doc, text file, or image instead.'));
-    } else {
-      cb(new Error('We cannot read this file type yet. Please upload a PDF, Word doc, text file, or image (PNG, JPG, or WEBP).'));
-    }
+const uploadFileFilter: multer.Options['fileFilter'] = (_req, file, cb) => {
+  const allowed = ['pdf', 'docx', 'txt', 'md', 'png', 'jpg', 'jpeg', 'webp'];
+  const ext = file.originalname.split('.').pop()?.toLowerCase();
+  if (allowed.includes(ext ?? '')) {
+    cb(null, true);
+  } else if (ext === 'pptx' || ext === 'ppt') {
+    cb(new Error('PowerPoint uploads are temporarily paused. Save your slides as a PDF, or upload a Word doc, text file, or image instead.'));
+  } else {
+    cb(new Error('We cannot read this file type yet. Please upload a PDF, Word doc, text file, or image (PNG, JPG, or WEBP).'));
   }
+};
+
+const standardUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: STANDARD_MAX_FILE_SIZE_BYTES },
+  fileFilter: uploadFileFilter,
 });
 
-const validator = new FileSecurityValidator(createFileValidationConfig(MAX_UPLOAD_SIZE_BYTES, false));
+const adminUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: ADMIN_MAX_FILE_SIZE_BYTES },
+  fileFilter: uploadFileFilter,
+});
+
+const standardValidator = new FileSecurityValidator(
+  createFileValidationConfig(STANDARD_MAX_FILE_SIZE_BYTES, false)
+);
+const adminValidator = new FileSecurityValidator(
+  createFileValidationConfig(ADMIN_MAX_FILE_SIZE_BYTES, false)
+);
 
 const handleSingleUpload = (req: Request, res: Response, next: (err?: any) => void) => {
-  upload.single('file')(req, res, (err: any) => {
+  const user = (req as AuthenticatedRequest).user;
+  const isExempt = dailyExamLimitService.isExemptUser(user);
+  const activeUpload = isExempt ? adminUpload : standardUpload;
+  const maxFileSizeMb = isExempt ? ADMIN_MAX_FILE_SIZE_MB : STANDARD_MAX_FILE_SIZE_MB;
+
+  activeUpload.single('file')(req, res, (err: any) => {
     if (!err) return next();
     logger.warn('[documents/extract-text] Upload rejected', {
       code: err?.code,
       field: err?.field,
       message: err?.message,
-      userId: (req as any).user?.id,
+      userId: user?.id,
+      isExempt,
+      maxFileSizeMb,
       ip: req.ip,
     });
     if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
       return res.status(400).json({
         success: false,
-        error: 'That file is larger than 15 MB. Please upload a smaller file.',
+        error: `That file is larger than ${maxFileSizeMb} MB. Please upload a smaller file.`,
         code: 'FILE_TOO_LARGE',
       });
     }
@@ -65,7 +92,7 @@ const handleSingleUpload = (req: Request, res: Response, next: (err?: any) => vo
 
 /**
  * @route   POST /api/documents/extract-text
- * @desc    Extract text from uploaded file securely
+ * @desc    Extract text from uploaded file securely and store a compressed database replica
  * @access  Private
  */
 router.post(
@@ -78,7 +105,10 @@ router.post(
     
     try {
       const file = (req as any).file;
-      const userId = (req as any).user?.id;
+      const user = (req as AuthenticatedRequest).user;
+      const userId = user?.id;
+      const isExempt = dailyExamLimitService.isExemptUser(user);
+      const activeValidator = isExempt ? adminValidator : standardValidator;
 
       if (!file || !file.buffer) {
         logger.warn('[documents/extract-text] Empty file upload received', { userId, ip: req.ip });
@@ -89,7 +119,7 @@ router.post(
       }
 
       // Security check: validate magic bytes, MIME type, and size
-      const validation = await validator.validateBuffer(file.buffer, file.originalname, userId);
+      const validation = await activeValidator.validateBuffer(file.buffer, file.originalname, userId);
       if (!validation.valid) {
         logger.warn('[documents/extract-text] Security validation failed', {
           fileName: file.originalname,
@@ -98,25 +128,67 @@ router.post(
         });
         return res.status(400).json({
           success: false,
-          error: validation.error?.message || 'Invalid or unsupported file format',
+          error: validation.error?.message || 'We could not accept that file format.',
           code: validation.error?.code || 'VALIDATION_FAILED'
         });
       }
 
+      const resolvedMimeType = validation.metadata?.detectedMimeType || file.mimetype;
       logger.info(`[documents] Processing verified file: ${file.originalname}`, {
-        mimeType: validation.metadata?.detectedMimeType || file.mimetype,
+        mimeType: resolvedMimeType,
         size: file.size,
-        userId
+        userId,
+        isExempt,
       });
 
       // Extract text using robust multi-step extraction ladder
       const extractionResult: ExtractionResult = await freeOcrService.extractText(
         file.buffer,
         file.originalname,
-        validation.metadata?.detectedMimeType || file.mimetype
+        resolvedMimeType
       );
 
       const processingTime = Date.now() - processingStartTime;
+
+      // Save gzip-compressed replica in the database while the original file lives in browser storage
+      let replicaSummary: {
+        id: string;
+        compressedBytes: number;
+        uncompressedBytes: number;
+        sha256: string;
+      } | null = null;
+
+      if (userId && extractionResult.text) {
+        try {
+          const saved = await materialReplicaService.saveReplica({
+            userId,
+            fileName: file.originalname,
+            mimeType: resolvedMimeType,
+            originalFileSize: file.size,
+            extractedText: extractionResult.text,
+            metadata: {
+              method: extractionResult.method,
+              confidence: extractionResult.confidence,
+              pages: extractionResult.pages,
+              warnings: extractionResult.warnings || [],
+              processingTimeMs: processingTime,
+            },
+          });
+          replicaSummary = {
+            id: saved.id,
+            compressedBytes: saved.compressedBytes,
+            uncompressedBytes: saved.uncompressedBytes,
+            sha256: saved.sha256,
+          };
+        } catch (replicaErr: any) {
+          logger.error('[documents/extract-text] Failed to persist compressed replica', {
+            userId,
+            fileName: file.originalname,
+            error: replicaErr?.message,
+            stack: replicaErr?.stack,
+          });
+        }
+      }
 
       return res.status(200).json({
         success: true,
@@ -129,7 +201,8 @@ router.post(
           confidence: extractionResult.confidence,
           pages: extractionResult.pages,
           warnings: extractionResult.warnings || [],
-          processingTimeMs: processingTime
+          processingTimeMs: processingTime,
+          replica: replicaSummary,
         }
       });
 
@@ -154,6 +227,79 @@ router.post(
         code: isKnownOperationalError ? err.code : 'EXTRACTION_ERROR'
       });
     }
+  })
+);
+
+/**
+ * @route   GET /api/documents/replicas
+ * @desc    List metadata for the user's compressed study material replicas
+ * @access  Private
+ */
+router.get(
+  '/replicas',
+  authMiddleware,
+  asyncHandler(async (req: AuthenticatedRequest, res: Response): Promise<any> => {
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({ success: false, error: 'Please sign in to continue.' });
+    }
+    const rawLimit = parseInt(String(req.query.limit || '50'), 10);
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 100) : 50;
+    const replicas = await materialReplicaService.listReplicas(userId, limit);
+    return res.status(200).json({ success: true, replicas });
+  })
+);
+
+/**
+ * @route   GET /api/documents/replicas/:id
+ * @desc    Retrieve and decompress a saved study material replica owned by the user
+ * @access  Private
+ */
+router.get(
+  '/replicas/:id',
+  authMiddleware,
+  asyncHandler(async (req: AuthenticatedRequest, res: Response): Promise<any> => {
+    const userId = req.user?.id;
+    const id = String(req.params.id || '').trim();
+    if (!userId) {
+      return res.status(401).json({ success: false, error: 'Please sign in to continue.' });
+    }
+    if (!id) {
+      return res.status(400).json({ success: false, error: 'We could not find that study file.' });
+    }
+
+    const replica = await materialReplicaService.getReplicaWithContent(id, userId);
+    if (!replica) {
+      return res.status(404).json({
+        success: false,
+        error: 'We could not find a saved copy of that study file.',
+      });
+    }
+
+    return res.status(200).json({ success: true, replica });
+  })
+);
+
+/**
+ * @route   DELETE /api/documents/replicas/:id
+ * @desc    Delete a saved study material replica owned by the user
+ * @access  Private
+ */
+router.delete(
+  '/replicas/:id',
+  authMiddleware,
+  asyncHandler(async (req: AuthenticatedRequest, res: Response): Promise<any> => {
+    const userId = req.user?.id;
+    const id = String(req.params.id || '').trim();
+    if (!userId) {
+      return res.status(401).json({ success: false, error: 'Please sign in to continue.' });
+    }
+    if (!id) {
+      return res.status(400).json({ success: false, error: 'We could not find that study file.' });
+    }
+
+    const deleted = await materialReplicaService.deleteReplica(id, userId);
+    return res.status(200).json({ success: true, deleted });
   })
 );
 

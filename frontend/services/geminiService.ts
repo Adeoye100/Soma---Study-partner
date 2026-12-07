@@ -10,6 +10,8 @@ export interface DailyExamQuota {
   used: number;
   remaining: number | null;
   isUnlimited: boolean;
+  maxMaterials?: number | null;
+  maxFileSizeMb?: number;
   date: string;
   resetsAt: string;
 }

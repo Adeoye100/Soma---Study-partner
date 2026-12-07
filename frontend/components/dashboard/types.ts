@@ -16,6 +16,11 @@ export interface UploadedFileRecord {
   pages?: number;
   warnings?: string[];
   processingTimeMs?: number;
+  replicaId?: string;
+  compressedBytes?: number;
+  contentSha256?: string;
+  hasBrowserBlob?: boolean;
+  storedInBrowser?: boolean;
 }
 
 export interface Quote {

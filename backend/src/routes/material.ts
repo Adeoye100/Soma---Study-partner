@@ -1,9 +1,10 @@
-import { Router, Request, Response } from 'express';
+import { Router, Response } from 'express';
 import { asyncHandler } from '@/middleware/errorHandler';
 import { AuthenticatedRequest } from '@/middleware/auth';
 import { materialValidation } from '@/middleware/requestValidator';
 import { MaterialService } from '@/services/supabaseService';
-import winston from 'winston';
+import { encodeInlineCompressed, decodeInlineCompressed } from '@/services/materialReplicaService';
+import { logger } from '@/shared/utils/logger';
 
 const router = Router();
 
@@ -18,10 +19,11 @@ router.post('/', materialValidation.uploadMaterial, asyncHandler(async (req: Aut
   try {
     const userId = req.user?.id || 'temp-user-id';
 
+    const compressedContent = await encodeInlineCompressed(content);
     const materialData = {
       title,
       description,
-      content,
+      content: compressedContent,
       mime_type: mimeType,
       user_id: userId,
       created_at: new Date().toISOString(),
@@ -30,10 +32,15 @@ router.post('/', materialValidation.uploadMaterial, asyncHandler(async (req: Aut
 
     const material = await MaterialService.create(materialData);
 
-    winston.info(`Material created: ${material.id} by user ${userId}`);
+    logger.info('[material] Compressed material created', {
+      materialId: material.id,
+      userId,
+      uncompressedLength: typeof content === 'string' ? content.length : 0,
+      compressedLength: compressedContent.length,
+    });
 
     res.status(201).json({
-      message: 'Material uploaded successfully',
+      message: 'Material saved successfully',
       material: {
         id: material.id,
         title: material.title,
@@ -45,10 +52,13 @@ router.post('/', materialValidation.uploadMaterial, asyncHandler(async (req: Aut
     });
 
   } catch (error: any) {
-    winston.error('Material upload error:', error);
+    logger.error('[material] Material upload error', {
+      message: error?.message,
+      stack: error?.stack,
+    });
     res.status(500).json({
       error: 'Material upload failed',
-      message: error.message || 'An error occurred while uploading the material'
+      message: 'We could not save that study material right now. Please try again.'
     });
   }
 }));
@@ -86,10 +96,13 @@ router.get('/', asyncHandler(async (req: AuthenticatedRequest, res: Response) =>
     });
 
   } catch (error: any) {
-    winston.error('Get materials error:', error);
+    logger.error('[material] Get materials error', {
+      message: error?.message,
+      stack: error?.stack,
+    });
     res.status(500).json({
-      error: 'Failed to retrieve materials',
-      message: 'An error occurred while retrieving materials'
+      error: 'Could not load materials',
+      message: 'We could not load your study materials right now. Please try again.'
     });
   }
 }));
@@ -116,13 +129,15 @@ router.get('/:id', asyncHandler(async (req: AuthenticatedRequest, res: Response)
       return;
     }
 
+    const decompressedContent = await decodeInlineCompressed(material.content);
+
     res.json({
       message: 'Material retrieved successfully',
       material: {
         id: material.id,
         title: material.title,
         description: material.description,
-        content: material.content,
+        content: decompressedContent,
         mimeType: material.mime_type,
         createdAt: material.created_at,
         updatedAt: material.updated_at
@@ -130,10 +145,13 @@ router.get('/:id', asyncHandler(async (req: AuthenticatedRequest, res: Response)
     });
 
   } catch (error: any) {
-    winston.error('Get material error:', error);
+    logger.error('[material] Get material error', {
+      message: error?.message,
+      stack: error?.stack,
+    });
     res.status(500).json({
-      error: 'Failed to retrieve material',
-      message: 'An error occurred while retrieving the material'
+      error: 'Could not load material',
+      message: 'We could not open that study material right now. Please try again.'
     });
   }
 }));
@@ -163,10 +181,13 @@ router.delete('/:id', asyncHandler(async (req: AuthenticatedRequest, res: Respon
     });
 
   } catch (error: any) {
-    winston.error('Material deletion error:', error);
+    logger.error('[material] Material deletion error', {
+      message: error?.message,
+      stack: error?.stack,
+    });
     res.status(500).json({
-      error: 'Material deletion failed',
-      message: 'An error occurred while deleting the material'
+      error: 'Could not delete material',
+      message: 'We could not remove that study material right now. Please try again.'
     });
   }
 }));
