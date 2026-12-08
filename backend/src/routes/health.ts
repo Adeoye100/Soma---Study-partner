@@ -1,108 +1,94 @@
 import { Router } from 'express';
 import { asyncHandler } from '@/middleware/errorHandler';
+import { authMiddleware, AuthenticatedRequest } from '@/middleware/auth';
+import { dailyExamLimitService } from '@/services/dailyExamLimitService';
 import { getServiceStatus } from '@/services/geminiService';
-import winston from 'winston';
+import { logger } from '@/shared/utils/logger';
 
 const router = Router();
 
 /**
  * @route   GET /api/health
- * @desc    Health check endpoint
+ * @desc    Minimal public liveness check
  * @access  Public
  */
-router.get('/', asyncHandler(async (req, res) => {
-  const healthData = {
+router.get('/', asyncHandler(async (_req, res) => {
+  res.json({
     status: 'healthy',
     timestamp: new Date().toISOString(),
-    uptime: process.uptime(),
-    environment: process.env.NODE_ENV || 'development',
-    version: '1.0.0',
-    services: {
-      database: 'connected', // Would check actual DB connection
-      redis: 'connected',    // Would check actual Redis connection
-      ai: 'ready'
-    }
-  };
-
-  res.json(healthData);
+  });
 }));
 
 /**
  * @route   GET /api/health/detailed
- * @desc    Detailed health check with service status
- * @access  Public
+ * @desc    Protected operational diagnostics (admin-only, never exposes API key prefixes)
+ * @access  Private (Admin)
  */
-router.get('/detailed', asyncHandler(async (req, res) => {
+router.get('/detailed', authMiddleware, asyncHandler(async (req: AuthenticatedRequest, res) => {
+  if (!dailyExamLimitService.isExemptUser(req.user)) {
+    res.status(403).json({
+      error: 'Access denied',
+      message: 'You do not have permission to view detailed diagnostics.',
+    });
+    return;
+  }
+
   try {
-    // Check AI service status
     const aiStatus = getServiceStatus();
-    
+
     const healthData = {
       status: 'healthy',
       timestamp: new Date().toISOString(),
-      uptime: process.uptime(),
+      uptime: Math.round(process.uptime()),
       memory: {
-        used: Math.round(process.memoryUsage().heapUsed / 1024 / 1024 * 100) / 100,
-        total: Math.round(process.memoryUsage().heapTotal / 1024 / 1024 * 100) / 100,
-        rss: Math.round(process.memoryUsage().rss / 1024 / 1024 * 100) / 100
+        usedMb: Math.round(process.memoryUsage().heapUsed / 1024 / 1024 * 100) / 100,
+        totalMb: Math.round(process.memoryUsage().heapTotal / 1024 / 1024 * 100) / 100,
+        rssMb: Math.round(process.memoryUsage().rss / 1024 / 1024 * 100) / 100,
       },
-      environment: process.env.NODE_ENV || 'development',
-      version: '1.0.0',
       services: {
-        database: {
-          status: 'connected',
-          type: 'supabase'
-        },
-        redis: {
-          status: 'connected',
-          type: 'redis'
-        },
         ai: {
-          status: 'ready',
-          ...aiStatus
-        }
+          configured: aiStatus.configured,
+          keyCount: aiStatus.keyCount,
+        },
       },
-      api: {
-        rateLimitEnabled: true,
-        corsEnabled: true,
-        securityHeadersEnabled: true
-      }
     };
 
     res.json(healthData);
-  } catch (error) {
-    winston.error('Health check error:', error);
+  } catch (error: any) {
+    logger.error('[health/detailed] Health check error', {
+      message: error?.message,
+      stack: error?.stack,
+    });
     res.status(503).json({
       status: 'unhealthy',
       timestamp: new Date().toISOString(),
-      error: 'Health check failed',
-      message: 'One or more services are not responding properly'
+      error: 'Service unavailable',
+      message: 'One or more services are not responding right now.',
     });
   }
 }));
 
 /**
  * @route   GET /api/health/ready
- * @desc    Kubernetes readiness probe
+ * @desc    Readiness probe
  * @access  Public
  */
-router.get('/ready', asyncHandler(async (req, res) => {
-  // Basic readiness check - would include more comprehensive checks
+router.get('/ready', asyncHandler(async (_req, res) => {
   res.json({
     ready: true,
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
   });
 }));
 
 /**
  * @route   GET /api/health/live
- * @desc    Kubernetes liveness probe
+ * @desc    Liveness probe
  * @access  Public
  */
-router.get('/live', asyncHandler(async (req, res) => {
+router.get('/live', asyncHandler(async (_req, res) => {
   res.json({
     alive: true,
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
   });
 }));
 

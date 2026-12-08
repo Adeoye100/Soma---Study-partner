@@ -2,14 +2,10 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { config } from '@/config';
 import { cacheService } from '@/infrastructure/cache';
 import { DatabaseError } from '@/middleware/errorHandler';
-import winston from 'winston';
 
-interface LeaderboardEntry {
+export interface LeaderboardEntry {
   rank: number;
-  userId: string;
   username: string;
-  avatarUrl: string | null;
-  country: string | null;
   totalScore: number;
   passRate: number;
   examsCompleted: number;
@@ -24,10 +20,17 @@ const createSupabaseAdmin = (): SupabaseClient => {
 };
 
 export class LeaderboardService {
-  static async getLeaderboard(subject?: string, period: string = 'alltime', limit: number = 10): Promise<LeaderboardEntry[]> {
-    const cacheKey = `leaderboard:${subject || 'all'}:${period}:${limit}`;
+  static async getLeaderboard(
+    subject?: string,
+    period: string = 'alltime',
+    limit: number = 10,
+    supabaseClient?: SupabaseClient
+  ): Promise<LeaderboardEntry[]> {
+    const normalizedSubject = subject?.trim().toLowerCase() || '';
+    const cacheKey = `leaderboard:${normalizedSubject || 'all'}:${period}:${limit}`;
+
     return cacheService.cacheResponse(cacheKey, async () => {
-      const supabase = createSupabaseAdmin();
+      const supabase = supabaseClient ?? createSupabaseAdmin();
 
       let dateFilter = '';
       if (period === 'weekly') {
@@ -40,9 +43,13 @@ export class LeaderboardService {
         dateFilter = monthAgo.toISOString();
       }
 
+      const selectColumns = normalizedSubject
+        ? 'user_id, score, passed, percentage, created_at, exams!inner(title)'
+        : 'user_id, score, passed, percentage, created_at';
+
       let query = supabase
         .from('exam_results')
-        .select('user_id, score, passed, percentage, created_at', { count: 'exact' });
+        .select(selectColumns, { count: 'exact' });
 
       if (dateFilter) {
         query = query.gte('created_at', dateFilter);
@@ -54,8 +61,15 @@ export class LeaderboardService {
         throw new DatabaseError(`Failed to fetch leaderboard data: ${error.message}`);
       }
 
+      const filteredResults = normalizedSubject
+        ? (results || []).filter((row: any) => {
+            const examTitle = String(row?.exams?.title ?? '').toLowerCase();
+            return examTitle.includes(normalizedSubject);
+          })
+        : (results || []);
+
       const userStats = new Map<string, { totalScore: number; passed: number; total: number }>();
-      for (const r of results || []) {
+      for (const r of filteredResults as any[]) {
         const existing = userStats.get(r.user_id) || { totalScore: 0, passed: 0, total: 0 };
         existing.totalScore += r.percentage || 0;
         if (r.passed) existing.passed++;
@@ -78,19 +92,17 @@ export class LeaderboardService {
       const userIds = sortedUsers.map(u => u.userId);
       const { data: profiles } = await supabase
         .from('user_profiles')
-        .select('id, username, display_name, avatar_url, country, current_streak')
+        .select('id, username, display_name, current_streak')
         .in('id', userIds);
 
-      const profileMap = new Map((profiles || []).map(p => [p.id, p]));
+      const profileMap = new Map((profiles || []).map((p: any) => [p.id, p]));
 
+      // Public leaderboard exposes only explicitly public fields (never raw internal userId or country)
       return sortedUsers.map((user, index) => {
         const profile = profileMap.get(user.userId);
         return {
           rank: index + 1,
-          userId: user.userId,
           username: profile?.display_name || profile?.username || 'Anonymous',
-          avatarUrl: profile?.avatar_url || null,
-          country: profile?.country || null,
           totalScore: user.totalScore,
           passRate: user.passRate,
           examsCompleted: user.examsCompleted,

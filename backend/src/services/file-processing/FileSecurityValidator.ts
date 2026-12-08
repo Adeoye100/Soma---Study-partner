@@ -10,6 +10,7 @@ export interface FileValidationConfig {
   allowedExtensions: string[];
   scanForMalware: boolean;
   malwareScanEndpoint?: string;
+  useLocalClamAv?: boolean;
 }
 
 export interface ValidationResult {
@@ -132,7 +133,7 @@ export class FileSecurityValidator {
       }
 
       if (this.config.scanForMalware) {
-        const scanResult = await this.scanForMalware(filePath);
+        const scanResult = await this.scanForMalware(filePath, originalName);
         if (!scanResult.clean) {
           const error = {
             code: 'MALWARE_DETECTED',
@@ -234,7 +235,7 @@ export class FileSecurityValidator {
       }
 
       if (this.config.scanForMalware) {
-        const scanResult = await this.scanBufferForMalware(buffer);
+        const scanResult = await this.scanBufferForMalware(buffer, originalName);
         if (!scanResult.clean) {
           const error = {
             code: 'MALWARE_DETECTED',
@@ -373,7 +374,56 @@ export class FileSecurityValidator {
     return 'application/octet-stream';
   }
 
-  private async scanForMalware(filePath: string): Promise<MalwareScanResult> {
+  /**
+   * Fast deterministic signature & active-content scan that runs on every uploaded buffer
+   * before invoking external scanners or parsers.
+   */
+  private scanBufferSignatures(buffer: Buffer, originalName?: string): MalwareScanResult {
+    const threats: string[] = [];
+
+    // 1. EICAR standard antivirus test signature (check first 64 KB)
+    const headLatin = buffer.subarray(0, Math.min(buffer.length, 65_536)).toString('latin1');
+    if (headLatin.includes('EICAR-STANDARD-ANTIVIRUS-TEST-FILE')) {
+      threats.push('EICAR_TEST_SIGNATURE');
+    }
+
+    // 2. Disguised executable or script headers
+    if (buffer.length >= 2 && buffer[0] === 0x4d && buffer[1] === 0x5a) {
+      threats.push('EXECUTABLE_PE_HEADER');
+    }
+    if (
+      buffer.length >= 4 &&
+      buffer[0] === 0x7f &&
+      buffer[1] === 0x45 &&
+      buffer[2] === 0x4c &&
+      buffer[3] === 0x46
+    ) {
+      threats.push('EXECUTABLE_ELF_HEADER');
+    }
+
+    // 3. Dangerous active-script triggers inside PDFs
+    const ext = originalName ? path.extname(originalName).toLowerCase() : '';
+    const isPdf = ext === '.pdf' || headLatin.startsWith('%PDF-');
+    if (isPdf) {
+      const scanSlice = buffer.subarray(0, Math.min(buffer.length, 2 * 1024 * 1024)).toString('latin1');
+      if (/\/(?:JavaScript|JS|Launch|RichMedia)\b/i.test(scanSlice)) {
+        threats.push('PDF_ACTIVE_CONTENT');
+      }
+    }
+
+    if (threats.length > 0) {
+      return { scanned: true, clean: false, threats };
+    }
+    return { scanned: true, clean: true };
+  }
+
+  private async scanForMalware(filePath: string, originalName?: string): Promise<MalwareScanResult> {
+    const fileBuffer = await fs.readFile(filePath);
+    const sigResult = this.scanBufferSignatures(fileBuffer, originalName || filePath);
+    if (!sigResult.clean) {
+      return sigResult;
+    }
+
     if (this.config.malwareScanEndpoint) {
       try {
         return await this.cloudMalwareScan(filePath);
@@ -383,10 +433,19 @@ export class FileSecurityValidator {
       }
     }
 
-    return this.localMalwareScan(filePath);
+    if (this.config.useLocalClamAv) {
+      return this.localMalwareScan(filePath);
+    }
+
+    return sigResult;
   }
 
-  private async scanBufferForMalware(buffer: Buffer): Promise<MalwareScanResult> {
+  private async scanBufferForMalware(buffer: Buffer, originalName?: string): Promise<MalwareScanResult> {
+    const sigResult = this.scanBufferSignatures(buffer, originalName);
+    if (!sigResult.clean) {
+      return sigResult;
+    }
+
     if (this.config.malwareScanEndpoint) {
       try {
         return await this.cloudBufferMalwareScan(buffer);
@@ -396,32 +455,62 @@ export class FileSecurityValidator {
       }
     }
 
-    return this.localBufferMalwareScan(buffer);
+    if (this.config.useLocalClamAv) {
+      return this.localBufferMalwareScan(buffer);
+    }
+
+    return sigResult;
   }
 
   private async localMalwareScan(filePath: string): Promise<MalwareScanResult> {
     try {
-      const { execSync } = require('child_process');
-      const result = execSync('clamscan --no-summary --infected', { input: filePath, encoding: 'utf-8' });
-      return { scanned: true, clean: !result.includes('FOUND'), threats: result.includes('FOUND') ? [result] : undefined };
+      const { execFile } = require('child_process');
+      const { promisify } = require('util');
+      const execFileAsync = promisify(execFile);
+      const { stdout } = await execFileAsync('clamscan', ['--no-summary', '--infected', filePath], {
+        encoding: 'utf-8',
+        timeout: 30_000,
+      });
+      const infected = typeof stdout === 'string' && stdout.includes('FOUND');
+      return { scanned: true, clean: !infected, threats: infected ? [stdout.trim()] : undefined };
     } catch (error: any) {
-      if (error.status === 0) {
-        return { scanned: true, clean: true };
+      // ClamAV exit code 1 explicitly indicates an infected file
+      if (error?.code === 1 || error?.status === 1) {
+        const output = String(error?.stdout || error?.message || 'Threat detected').trim();
+        return { scanned: true, clean: false, threats: [output] };
       }
-      return { scanned: true, clean: true, error: error.message };
+      // Fail closed on any scanner outage, missing binary, or timeout
+      this.logger.error('Local ClamAV malware scan failed (failing closed)', {
+        code: error?.code,
+        message: error?.message,
+      });
+      return {
+        scanned: true,
+        clean: false,
+        threats: ['Malware scanner unavailable'],
+        error: error?.message,
+      };
     }
   }
 
   private async localBufferMalwareScan(buffer: Buffer): Promise<MalwareScanResult> {
-    const tempFile = `/tmp/malware_scan_${Date.now()}.tmp`;
+    const tempFile = `/tmp/malware_scan_${Date.now()}_${crypto.randomBytes(6).toString('hex')}.tmp`;
     try {
-      await fs.writeFile(tempFile, buffer);
+      await fs.writeFile(tempFile, buffer, { mode: 0o600 });
       const result = await this.localMalwareScan(tempFile);
       await fs.unlink(tempFile).catch(() => {});
       return result;
-    } catch {
+    } catch (error: any) {
       await fs.unlink(tempFile).catch(() => {});
-      return { scanned: true, clean: true };
+      this.logger.error('Local buffer malware scan failed (failing closed)', {
+        message: error?.message,
+      });
+      return {
+        scanned: true,
+        clean: false,
+        threats: ['Malware scanner unavailable'],
+        error: error?.message,
+      };
     }
   }
 
@@ -438,10 +527,11 @@ export class FileSecurityValidator {
       timeout: 30000
     });
 
+    const isExplicitlyClean = response.data?.clean === true;
     return {
       scanned: true,
-      clean: response.data.clean ?? true,
-      threats: response.data.threats
+      clean: isExplicitlyClean,
+      threats: isExplicitlyClean ? undefined : (response.data?.threats || ['Malware scan did not confirm clean status'])
     };
   }
 
@@ -453,10 +543,11 @@ export class FileSecurityValidator {
       timeout: 30000
     });
 
+    const isExplicitlyClean = response.data?.clean === true;
     return {
       scanned: true,
-      clean: response.data.clean ?? true,
-      threats: response.data.threats
+      clean: isExplicitlyClean,
+      threats: isExplicitlyClean ? undefined : (response.data?.threats || ['Malware scan did not confirm clean status'])
     };
   }
 
@@ -470,7 +561,11 @@ export class FileSecurityValidator {
   }
 }
 
-export function createFileValidationConfig(maxFileSize: number = 10 * 1024 * 1024, scanEnabled: boolean = false): FileValidationConfig {
+export function createFileValidationConfig(
+  maxFileSize: number = 10 * 1024 * 1024,
+  scanEnabled: boolean = true,
+  options?: { malwareScanEndpoint?: string; useLocalClamAv?: boolean }
+): FileValidationConfig {
   const allowedMimeTypes = new Map<string, string[]>();
   allowedMimeTypes.set('.pdf', ['application/pdf']);
   allowedMimeTypes.set('.docx', ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip']);
@@ -486,7 +581,9 @@ export function createFileValidationConfig(maxFileSize: number = 10 * 1024 * 102
     maxFileSize,
     allowedMimeTypes,
     allowedExtensions: ['.pdf', '.docx', '.pptx', '.txt', '.md', '.png', '.jpg', '.jpeg', '.webp'],
-    scanForMalware: scanEnabled
+    scanForMalware: scanEnabled,
+    malwareScanEndpoint: options?.malwareScanEndpoint || undefined,
+    useLocalClamAv: options?.useLocalClamAv ?? false,
   };
 }
 

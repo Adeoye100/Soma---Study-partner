@@ -476,7 +476,10 @@ export class AuthService {
   private devFallbackAdapter: DevInMemoryAuthAdapter;
   private isDevMode: boolean;
 
-  constructor(adapterOrClient: AuthAdapter | SupabaseClient, isDevMode = process.env.NODE_ENV !== 'production') {
+  constructor(
+    adapterOrClient: AuthAdapter | SupabaseClient,
+    isDevMode = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test'
+  ) {
     this.isDevMode = isDevMode;
     this.devFallbackAdapter = new DevInMemoryAuthAdapter();
 

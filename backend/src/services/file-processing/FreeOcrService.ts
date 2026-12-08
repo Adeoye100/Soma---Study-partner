@@ -41,6 +41,10 @@ interface ImageOcrResult {
   confidence: number;
 }
 
+const MAX_ZIP_ENTRIES = 500;
+const MAX_ZIP_UNCOMPRESSED_BYTES = 50 * 1024 * 1024; // 50 MB expansion budget
+const MAX_ZIP_EXPANSION_RATIO = 100;
+
 export class FreeOcrService {
   private sanitizer: TextSanitizer;
   private imageParser: ImageParser;
@@ -48,25 +52,116 @@ export class FreeOcrService {
   private workerInitPromise: Promise<Worker> | null = null;
   private activeOcrJobs = 0;
   private maxConcurrentOcr = 2;
+  private maxOcrQueueSize: number;
   private ocrQueue: Array<() => void> = [];
 
-  constructor() {
+  constructor(options?: { maxConcurrentOcr?: number; maxOcrQueueSize?: number }) {
     this.sanitizer = new TextSanitizer();
     this.imageParser = new ImageParser();
+    this.maxConcurrentOcr = options?.maxConcurrentOcr ?? 2;
+    this.maxOcrQueueSize = options?.maxOcrQueueSize ?? 10;
   }
 
   /**
-   * Acquire an OCR semaphore slot (limits concurrent OCR tasks to 2)
+   * Acquire an OCR semaphore slot with a bounded wait queue to prevent memory exhaustion.
    */
   private async acquireOcrSlot(): Promise<void> {
     if (this.activeOcrJobs < this.maxConcurrentOcr) {
       this.activeOcrJobs++;
       return;
     }
+    if (this.ocrQueue.length >= this.maxOcrQueueSize) {
+      logger.warn('[FreeOcrService] OCR queue saturated, rejecting request', {
+        activeOcrJobs: this.activeOcrJobs,
+        queueLength: this.ocrQueue.length,
+        maxOcrQueueSize: this.maxOcrQueueSize,
+      });
+      throw new OcrOperationalError(
+        'Our document scanner is busy right now. Wait a moment and try again.',
+        503,
+        'OCR_QUEUE_FULL'
+      );
+    }
     await new Promise<void>(resolve => {
       this.ocrQueue.push(resolve);
     });
     this.activeOcrJobs++;
+  }
+
+  /**
+   * Validate OOXML / ZIP archives against ZIP bombs, path traversal, and embedded macros
+   * before extracting XML entries.
+   */
+  async validateZipArchiveBudget(zip: JSZip, compressedByteLength: number): Promise<void> {
+    const entries = Object.values(zip.files);
+    if (entries.length > MAX_ZIP_ENTRIES) {
+      logger.warn('[FreeOcrService] Archive entry count exceeded budget', {
+        entryCount: entries.length,
+        maxEntries: MAX_ZIP_ENTRIES,
+      });
+      throw new OcrOperationalError(
+        'That document could not be opened safely. Try saving a clean copy and uploading it again.',
+        400,
+        'ARCHIVE_LIMIT_EXCEEDED'
+      );
+    }
+
+    let totalUncompressed = 0;
+    for (const entry of entries) {
+      const normalized = entry.name.replace(/\\/g, '/');
+      if (normalized.startsWith('/') || normalized.split('/').includes('..')) {
+        logger.warn('[FreeOcrService] Archive path traversal entry rejected', { entry: entry.name });
+        throw new OcrOperationalError(
+          'That document could not be opened safely. Try saving a clean copy and uploading it again.',
+          400,
+          'ARCHIVE_UNSAFE_PATH'
+        );
+      }
+
+      if (/vbaProject\.bin$/i.test(normalized)) {
+        logger.warn('[FreeOcrService] Macro-enabled archive rejected', { entry: entry.name });
+        throw new OcrOperationalError(
+          'Documents with embedded macros are not allowed. Save a copy without macros and try again.',
+          400,
+          'ARCHIVE_MACRO_BLOCKED'
+        );
+      }
+
+      if (entry.dir) continue;
+
+      const reportedSize = Number((entry as any)._data?.uncompressedSize);
+      const entrySize =
+        Number.isFinite(reportedSize) && reportedSize >= 0
+          ? reportedSize
+          : (await entry.async('uint8array')).byteLength;
+
+      totalUncompressed += entrySize;
+      if (totalUncompressed > MAX_ZIP_UNCOMPRESSED_BYTES) {
+        logger.warn('[FreeOcrService] Archive uncompressed size exceeded budget', {
+          totalUncompressed,
+          maxBytes: MAX_ZIP_UNCOMPRESSED_BYTES,
+        });
+        throw new OcrOperationalError(
+          'That document expands beyond our safe size limit. Try splitting it into smaller files.',
+          400,
+          'ARCHIVE_LIMIT_EXCEEDED'
+        );
+      }
+    }
+
+    const ratioBase = Math.max(compressedByteLength, 1024);
+    if (totalUncompressed > 1024 * 1024 && totalUncompressed / ratioBase > MAX_ZIP_EXPANSION_RATIO) {
+      logger.warn('[FreeOcrService] Archive compression ratio exceeded budget (possible ZIP bomb)', {
+        totalUncompressed,
+        compressedByteLength,
+        ratio: totalUncompressed / ratioBase,
+      });
+      throw new OcrOperationalError(
+        'That document could not be opened safely. Try saving a clean copy and uploading it again.',
+        400,
+        'ARCHIVE_BOMB_DETECTED'
+      );
+    }
   }
 
   /**
@@ -143,6 +238,10 @@ export class FreeOcrService {
     let rawText = '';
     let method = 'mammoth-docx';
 
+    // Always enforce ZIP archive expansion budget BEFORE invoking mammoth or XML parsers
+    const zip = await JSZip.loadAsync(buffer);
+    await this.validateZipArchiveBudget(zip, buffer.length);
+
     try {
       const result = await mammoth.extractRawText({ buffer });
       rawText = (result.value || '').trim();
@@ -155,7 +254,6 @@ export class FreeOcrService {
 
     // Fallback to direct word/document.xml <w:t> extraction when mammoth returns empty or fails
     if (!rawText) {
-      const zip = await JSZip.loadAsync(buffer);
       const docXmlFile = zip.files['word/document.xml'];
       if (!docXmlFile) {
         throw new Error('Invalid DOCX archive: missing word/document.xml');
@@ -217,6 +315,7 @@ export class FreeOcrService {
   async extractTextFromPptx(buffer: Buffer): Promise<ExtractionResult> {
     const startTime = Date.now();
     const zip = await JSZip.loadAsync(buffer);
+    await this.validateZipArchiveBudget(zip, buffer.length);
     const parser = new xml2js.Parser();
     const slideTexts: string[] = [];
 

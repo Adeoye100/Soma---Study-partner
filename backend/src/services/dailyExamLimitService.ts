@@ -1,8 +1,11 @@
 import fs from 'fs';
 import path from 'path';
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { config } from '@/config';
 import { logger } from '@/shared/utils/logger';
 
 export const STANDARD_MAX_MATERIALS = 3;
+export const ADMIN_MAX_MATERIALS = 25;
 export const STANDARD_MAX_FILE_SIZE_MB = 50;
 export const ADMIN_MAX_FILE_SIZE_MB = 100;
 export const STANDARD_MAX_FILE_SIZE_BYTES = STANDARD_MAX_FILE_SIZE_MB * 1024 * 1024;
@@ -22,6 +25,10 @@ export interface DailyExamQuotaStatus {
 export interface DailyExamQuotaCheck {
   allowed: boolean;
   status: DailyExamQuotaStatus;
+}
+
+export interface DailyExamQuotaReservation extends DailyExamQuotaCheck {
+  rollback: () => void;
 }
 
 const DEFAULT_DAILY_EXAM_LIMIT = 3;
@@ -49,8 +56,11 @@ function getNextUtcMidnightIso(now = new Date()): string {
 export class DailyExamLimitService {
   private readonly dailyLimit: number;
   private readonly exemptEmails: Set<string>;
+  private readonly exemptUserIds: Set<string>;
   private readonly storageFilePath: string;
   private readonly persistToDisk: boolean;
+  private readonly useRemoteDb: boolean;
+  private supabaseClient: SupabaseClient | null = null;
   private currentDate: string;
   private counts = new Map<string, number>();
 
@@ -59,6 +69,7 @@ export class DailyExamLimitService {
     exemptEmails?: string[];
     storageFilePath?: string;
     persistToDisk?: boolean;
+    useRemoteDb?: boolean;
   }) {
     const envLimit = process.env.DAILY_EXAM_LIMIT ? parseInt(process.env.DAILY_EXAM_LIMIT, 10) : NaN;
     this.dailyLimit =
@@ -74,14 +85,35 @@ export class DailyExamLimitService {
       .filter(Boolean);
 
     this.exemptEmails = new Set(allExempt);
+    const envExemptIds = (process.env.ADMIN_EXEMPT_USER_IDS || '')
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean);
+    this.exemptUserIds = new Set(envExemptIds);
     this.storageFilePath =
       options?.storageFilePath || path.resolve(process.cwd(), 'logs', 'daily-exam-usage.json');
-    this.persistToDisk = options?.persistToDisk ?? process.env.NODE_ENV !== 'test';
+    const isTest = process.env.NODE_ENV === 'test';
+    const isDev = process.env.NODE_ENV === 'development';
+    this.persistToDisk = options?.persistToDisk ?? isDev;
+    this.useRemoteDb = options?.useRemoteDb ?? !isTest;
     this.currentDate = getUtcDateKey();
 
     if (this.persistToDisk) {
       this.loadFromDisk();
     }
+  }
+
+  private getSupabase(): SupabaseClient | null {
+    if (!this.useRemoteDb) return null;
+    if (this.supabaseClient) return this.supabaseClient;
+    const key = config.supabaseServiceKey || config.supabaseAnonKey;
+    if (!config.supabaseUrl || !key) return null;
+
+    this.supabaseClient = createClient(config.supabaseUrl, key, {
+      auth: { autoRefreshToken: false, persistSession: false },
+      global: { headers: { 'X-Client-Info': 'soma-daily-quotas' } },
+    });
+    return this.supabaseClient;
   }
 
   private rollDateIfNeeded(now = new Date()): void {
@@ -123,7 +155,9 @@ export class DailyExamLimitService {
         date: this.currentDate,
         counts: Object.fromEntries(this.counts.entries()),
       };
-      fs.writeFileSync(this.storageFilePath, JSON.stringify(payload, null, 2), 'utf-8');
+      const tmpPath = `${this.storageFilePath}.tmp.${process.pid}`;
+      fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), { encoding: 'utf-8', mode: 0o600 });
+      fs.renameSync(tmpPath, this.storageFilePath);
     } catch (err: any) {
       logger.warn('[DailyExamLimit] Could not persist usage:', { error: err?.message });
     }
@@ -142,19 +176,20 @@ export class DailyExamLimitService {
     return this.exemptEmails.has(email.trim().toLowerCase());
   }
 
-  isExemptUser(user?: { email?: string; role?: string } | null): boolean {
+  isExemptUser(user?: { id?: string; email?: string; role?: string } | null): boolean {
     if (!user) return false;
-    if (typeof user.role === 'string' && user.role.trim().toLowerCase() === 'admin') {
+    // Never trust unverified JWT role claims; rely strictly on verified server-side allowlists.
+    if (user.id && this.exemptUserIds.has(user.id.trim())) {
       return true;
     }
     return this.isExemptEmail(user.email);
   }
 
-  getQuotaStatus(userId: string, email?: string, now = new Date(), role?: string): DailyExamQuotaStatus {
+  getQuotaStatus(userId: string, email?: string, now = new Date(), _role?: string): DailyExamQuotaStatus {
     this.rollDateIfNeeded(now);
     const key = this.normalizeIdentityKey(userId, email);
     const used = this.counts.get(key) ?? 0;
-    const isUnlimited = this.isExemptUser({ email, role });
+    const isUnlimited = this.isExemptUser({ id: userId, email });
 
     return {
       limit: isUnlimited ? null : this.dailyLimit,
@@ -177,6 +212,187 @@ export class DailyExamLimitService {
       allowed: status.used < this.dailyLimit,
       status,
     };
+  }
+
+  /**
+   * Atomically check and reserve one exam quota slot synchronously before starting async AI work,
+   * preventing concurrent requests from bypassing the daily limit. Call `rollback()` on failure.
+   */
+  reserveQuotaSlot(userId: string, email?: string, now = new Date(), role?: string): DailyExamQuotaReservation {
+    this.rollDateIfNeeded(now);
+    const statusBefore = this.getQuotaStatus(userId, email, now, role);
+    const key = this.normalizeIdentityKey(userId, email);
+
+    if (statusBefore.isUnlimited) {
+      this.counts.set(key, (this.counts.get(key) ?? 0) + 1);
+      if (this.persistToDisk) this.saveToDisk();
+      let rolledBack = false;
+      return {
+        allowed: true,
+        status: this.getQuotaStatus(userId, email, now, role),
+        rollback: () => {
+          if (rolledBack) return;
+          rolledBack = true;
+          const cur = this.counts.get(key) ?? 0;
+          if (cur > 0) this.counts.set(key, cur - 1);
+          if (this.persistToDisk) this.saveToDisk();
+        },
+      };
+    }
+
+    if (statusBefore.used >= this.dailyLimit) {
+      return {
+        allowed: false,
+        status: statusBefore,
+        rollback: () => {},
+      };
+    }
+
+    this.counts.set(key, statusBefore.used + 1);
+    if (this.persistToDisk) this.saveToDisk();
+    let rolledBack = false;
+    return {
+      allowed: true,
+      status: this.getQuotaStatus(userId, email, now, role),
+      rollback: () => {
+        if (rolledBack) return;
+        rolledBack = true;
+        const cur = this.counts.get(key) ?? 0;
+        if (cur > 0) this.counts.set(key, cur - 1);
+        if (this.persistToDisk) this.saveToDisk();
+      },
+    };
+  }
+
+  /**
+   * Read daily quota status from Supabase Postgres when configured (durable across deploys),
+   * falling back to the local in-process store in tests or offline development.
+   */
+  async getQuotaStatusAsync(
+    userId: string,
+    email?: string,
+    now = new Date(),
+    role?: string
+  ): Promise<DailyExamQuotaStatus> {
+    const supabase = this.getSupabase();
+    if (!supabase) {
+      return this.getQuotaStatus(userId, email, now, role);
+    }
+
+    const quotaDate = getUtcDateKey(now);
+    const key = this.normalizeIdentityKey(userId, email);
+    const isUnlimited = this.isExemptUser({ id: userId, email });
+
+    try {
+      const { data, error } = await supabase
+        .from('daily_exam_quotas')
+        .select('used_count')
+        .eq('identity_key', key)
+        .eq('quota_date', quotaDate)
+        .single();
+
+      if (!error || error.code === 'PGRST116') {
+        const used = Number(data?.used_count) || 0;
+        return {
+          limit: isUnlimited ? null : this.dailyLimit,
+          used,
+          remaining: isUnlimited ? null : Math.max(0, this.dailyLimit - used),
+          isUnlimited,
+          maxMaterials: isUnlimited ? null : STANDARD_MAX_MATERIALS,
+          maxFileSizeMb: isUnlimited ? ADMIN_MAX_FILE_SIZE_MB : STANDARD_MAX_FILE_SIZE_MB,
+          date: quotaDate,
+          resetsAt: getNextUtcMidnightIso(now),
+        };
+      }
+
+      logger.warn('[DailyExamLimit] DB quota lookup fell back to local store', {
+        error: error.message,
+        code: error.code,
+      });
+    } catch (err: any) {
+      logger.warn('[DailyExamLimit] DB quota lookup exception, using local store', {
+        error: err?.message,
+      });
+    }
+
+    return this.getQuotaStatus(userId, email, now, role);
+  }
+
+  /**
+   * Atomically reserve one daily exam slot via Postgres `reserve_daily_exam_quota` RPC
+   * (safe across concurrent requests and multiple container instances), with automatic
+   * rollback RPC if generation fails.
+   */
+  async reserveQuotaSlotAsync(
+    userId: string,
+    email?: string,
+    now = new Date(),
+    role?: string
+  ): Promise<DailyExamQuotaReservation> {
+    const supabase = this.getSupabase();
+    if (!supabase) {
+      return this.reserveQuotaSlot(userId, email, now, role);
+    }
+
+    const quotaDate = getUtcDateKey(now);
+    const key = this.normalizeIdentityKey(userId, email);
+    const isUnlimited = this.isExemptUser({ id: userId, email });
+
+    try {
+      const { data, error } = await supabase.rpc('reserve_daily_exam_quota', {
+        p_identity_key: key,
+        p_quota_date: quotaDate,
+        p_daily_limit: isUnlimited ? null : this.dailyLimit,
+      });
+
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!error && row && typeof row.allowed === 'boolean') {
+        const used = Number(row.used_count) || 0;
+        const status: DailyExamQuotaStatus = {
+          limit: isUnlimited ? null : this.dailyLimit,
+          used,
+          remaining: isUnlimited ? null : Math.max(0, this.dailyLimit - used),
+          isUnlimited,
+          maxMaterials: isUnlimited ? null : STANDARD_MAX_MATERIALS,
+          maxFileSizeMb: isUnlimited ? ADMIN_MAX_FILE_SIZE_MB : STANDARD_MAX_FILE_SIZE_MB,
+          date: quotaDate,
+          resetsAt: getNextUtcMidnightIso(now),
+        };
+
+        let rolledBack = false;
+        return {
+          allowed: row.allowed,
+          status,
+          rollback: () => {
+            if (rolledBack || !row.allowed) return;
+            rolledBack = true;
+            void Promise.resolve(
+              supabase.rpc('release_daily_exam_quota', {
+                p_identity_key: key,
+                p_quota_date: quotaDate,
+              })
+            ).catch((rbErr: any) => {
+              logger.warn('[DailyExamLimit] Failed to release reserved quota slot in DB', {
+                error: rbErr?.message,
+              });
+            });
+          },
+        };
+      }
+
+      if (error) {
+        logger.warn('[DailyExamLimit] DB reserve RPC fell back to local store', {
+          error: error.message,
+          code: error.code,
+        });
+      }
+    } catch (err: any) {
+      logger.warn('[DailyExamLimit] DB reserve RPC exception, using local store', {
+        error: err?.message,
+      });
+    }
+
+    return this.reserveQuotaSlot(userId, email, now, role);
   }
 
   recordExamGenerated(userId: string, email?: string, now = new Date(), role?: string): DailyExamQuotaStatus {

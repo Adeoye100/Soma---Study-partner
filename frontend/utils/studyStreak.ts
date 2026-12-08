@@ -1,5 +1,6 @@
 import { ExamResult } from '../types';
 import { UploadedFileRecord } from '../components/dashboard/types';
+import { getLocalIndexKey } from './browserMaterialStore';
 
 export function toLocalDateKey(date: Date): string {
   const y = date.getFullYear();
@@ -8,9 +9,9 @@ export function toLocalDateKey(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-export function loadUploadedFiles(): UploadedFileRecord[] {
+export function loadUploadedFiles(accountId?: string | null): UploadedFileRecord[] {
   try {
-    const raw = localStorage.getItem('soma_uploaded_files');
+    const raw = localStorage.getItem(getLocalIndexKey(accountId));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];

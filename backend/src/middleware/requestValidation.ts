@@ -1,6 +1,10 @@
 import { Request, Response, NextFunction } from 'express';
 import { logger } from '@/shared/utils/logger';
-import { dailyExamLimitService, STANDARD_MAX_MATERIALS } from '@/services/dailyExamLimitService';
+import {
+  dailyExamLimitService,
+  STANDARD_MAX_MATERIALS,
+  ADMIN_MAX_MATERIALS,
+} from '@/services/dailyExamLimitService';
 
 export interface ValidationRule {
   field: string;
@@ -379,11 +383,12 @@ export const examGenerationValidation = createValidationMiddleware({
       required: false,
       custom: (value, req) => {
         const isExempt = dailyExamLimitService.isExemptUser((req as any)?.user);
+        const maxAllowed = isExempt ? ADMIN_MAX_MATERIALS : STANDARD_MAX_MATERIALS;
         return {
           valid:
             value === undefined ||
-            (Array.isArray(value) && (isExempt || value.length <= STANDARD_MAX_MATERIALS)),
-          message: `You can attach up to ${STANDARD_MAX_MATERIALS} study materials at a time.`
+            (Array.isArray(value) && value.length <= maxAllowed),
+          message: `You can attach up to ${maxAllowed} study materials at a time.`
         };
       }
     }

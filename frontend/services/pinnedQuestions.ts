@@ -1,7 +1,18 @@
 import { Evaluation, Question } from '../types';
+import { getAuthToken } from './authToken';
+import { apiUrl } from '../utils/apiBase';
 
 const PINNED_QUESTIONS_STORAGE_KEY = 'somma_pinned_questions';
 const PENDING_ANSWER_PLACEHOLDER = 'Answer will appear here once you submit this exam.';
+let activePinAccountId: string | null = null;
+
+export const setActivePinAccount = (accountId?: string | null): void => {
+  const trimmed = typeof accountId === 'string' ? accountId.trim() : '';
+  activePinAccountId = trimmed || null;
+};
+
+const getPinnedStorageKey = (): string =>
+  activePinAccountId ? `${PINNED_QUESTIONS_STORAGE_KEY}::${activePinAccountId}` : PINNED_QUESTIONS_STORAGE_KEY;
 
 export interface PinnedQuestion {
   id: string;
@@ -40,7 +51,7 @@ export const getQuestionPinId = (question: Pick<Question, 'id' | 'question' | 't
 
 export const loadPinnedQuestions = (): PinnedQuestion[] => {
   try {
-    const saved = localStorage.getItem(PINNED_QUESTIONS_STORAGE_KEY);
+    const saved = localStorage.getItem(getPinnedStorageKey());
     if (!saved) return [];
 
     const parsed: unknown = JSON.parse(saved);
@@ -52,9 +63,84 @@ export const loadPinnedQuestions = (): PinnedQuestion[] => {
 
 const savePinnedQuestions = (questions: PinnedQuestion[]): void => {
   try {
-    localStorage.setItem(PINNED_QUESTIONS_STORAGE_KEY, JSON.stringify(questions));
+    localStorage.setItem(getPinnedStorageKey(), JSON.stringify(questions));
   } catch {
     // Ignore storage errors so pinning never interrupts an exam.
+  }
+};
+
+const pushPinToServer = (pin: PinnedQuestion): void => {
+  void (async () => {
+    const token = await getAuthToken().catch(() => null);
+    if (!token) return;
+    try {
+      await fetch(apiUrl('/api/user/pins'), {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(pin),
+      });
+    } catch {
+      // Non-blocking cloud sync; local copy remains intact
+    }
+  })();
+};
+
+const deletePinFromServer = (id: string): void => {
+  void (async () => {
+    const token = await getAuthToken().catch(() => null);
+    if (!token) return;
+    try {
+      await fetch(apiUrl(`/api/user/pins/${encodeURIComponent(id)}`), {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    } catch {
+      // Non-blocking cloud sync
+    }
+  })();
+};
+
+/**
+ * Fetch the authenticated user's pinned questions from the backend and merge
+ * them with local account-scoped pins for cross-device Knowledge Vault sync.
+ */
+export const syncPinnedQuestionsFromServer = async (): Promise<PinnedQuestion[]> => {
+  const local = loadPinnedQuestions();
+  const token = await getAuthToken().catch(() => null);
+  if (!token) return local;
+
+  try {
+    const response = await fetch(apiUrl('/api/user/pins'), {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) return local;
+
+    const payload = await response.json();
+    const remote: PinnedQuestion[] = Array.isArray(payload?.pins)
+      ? payload.pins.filter(isPinnedQuestion)
+      : [];
+
+    const byId = new Map<string, PinnedQuestion>();
+    for (const item of remote) byId.set(item.id, item);
+    for (const item of local) {
+      const existing = byId.get(item.id);
+      if (!existing || (existing.answer === PENDING_ANSWER_PLACEHOLDER && item.answer !== PENDING_ANSWER_PLACEHOLDER)) {
+        byId.set(item.id, item);
+        pushPinToServer(item);
+      }
+    }
+
+    const merged = [...byId.values()].sort(
+      (a, b) => new Date(b.pinnedAt).getTime() - new Date(a.pinnedAt).getTime()
+    );
+    savePinnedQuestions(merged);
+    return merged;
+  } catch {
+    return local;
   }
 };
 
@@ -88,12 +174,17 @@ export const togglePinnedQuestion = (
   const current = loadPinnedQuestions();
   const id = getQuestionPinId(question);
   const alreadyPinned = current.some((item) => item.id === id);
-  const next = alreadyPinned
-    ? current.filter((item) => item.id !== id)
-    : [createPinnedQuestion(question, sourceTitle, resolvedAnswer), ...current];
 
-  savePinnedQuestions(next);
-  return !alreadyPinned;
+  if (alreadyPinned) {
+    savePinnedQuestions(current.filter((item) => item.id !== id));
+    deletePinFromServer(id);
+    return false;
+  }
+
+  const created = createPinnedQuestion(question, sourceTitle, resolvedAnswer);
+  savePinnedQuestions([created, ...current]);
+  pushPinToServer(created);
+  return true;
 };
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -144,6 +235,7 @@ export const syncPinnedQuestionAnswers = (
   });
 
   let updated = false;
+  const changedItems: PinnedQuestion[] = [];
   const next = current.map((item) => {
     const resolved = answerByPinId.get(item.id);
     if (!resolved) return item;
@@ -153,13 +245,16 @@ export const syncPinnedQuestionAnswers = (
       item.answer !== resolved
     ) {
       updated = true;
-      return { ...item, answer: resolved };
+      const updatedItem = { ...item, answer: resolved };
+      changedItems.push(updatedItem);
+      return updatedItem;
     }
     return item;
   });
 
   if (updated) {
     savePinnedQuestions(next);
+    changedItems.forEach((item) => pushPinToServer(item));
   }
   return next;
 };
@@ -167,5 +262,6 @@ export const syncPinnedQuestionAnswers = (
 export const removePinnedQuestion = (id: string): PinnedQuestion[] => {
   const next = loadPinnedQuestions().filter((item) => item.id !== id);
   savePinnedQuestions(next);
+  deletePinFromServer(id);
   return next;
 };

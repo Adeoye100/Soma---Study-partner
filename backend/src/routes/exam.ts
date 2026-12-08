@@ -23,9 +23,14 @@ import { examGenerationValidation, answerSubmissionValidation } from '@/middlewa
 import { aiGenerationThrottler } from '@/middleware/requestThrottling';
 import { ExamOrchestrator } from '@/modules/exam-orchestrator';
 import { SupabaseStoreAdapter } from '@/adapters/store/supabase.adapter';
+import { ClerkSupabaseStoreAdapter } from '@/adapters/store/clerk-supabase.adapter';
 import { InMemoryStoreAdapter } from '@/adapters/store/in-memory.adapter';
 import { isClerkTokenCandidate } from '@/services/clerkAuthVerifier';
-import { dailyExamLimitService } from '@/services/dailyExamLimitService';
+import {
+  dailyExamLimitService,
+  STANDARD_MAX_MATERIALS,
+  ADMIN_MAX_MATERIALS,
+} from '@/services/dailyExamLimitService';
 import { generateExam, evaluateAnswer } from '@/services/geminiService';
 import { createClient } from '@supabase/supabase-js';
 import { config } from '@/config';
@@ -127,19 +132,43 @@ class PersistentClerkExamStore extends InMemoryStoreAdapter {
   }
 }
 
-const clerkExamStore = new PersistentClerkExamStore(
+const clerkFallbackStore = new PersistentClerkExamStore(
   path.resolve(process.cwd(), 'logs', 'clerk-exam-store.json'),
-  process.env.NODE_ENV !== 'test'
+  process.env.NODE_ENV === 'development'
 );
 
+let clerkPostgresStore: ClerkSupabaseStoreAdapter | null = null;
+function getClerkExamStore() {
+  const isTest = process.env.NODE_ENV === 'test';
+  const isDev = process.env.NODE_ENV === 'development';
+  const serviceKey = config.supabaseServiceKey || config.supabaseAnonKey;
+
+  if (!isTest && config.supabaseUrl && serviceKey) {
+    if (!clerkPostgresStore) {
+      const adminClient = createClient(config.supabaseUrl, serviceKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+        global: { headers: { 'X-Client-Info': 'soma-clerk-exam-store' } },
+      });
+      // In production, persist strictly to Postgres (no ephemeral container disk fallback).
+      clerkPostgresStore = new ClerkSupabaseStoreAdapter(
+        adminClient,
+        isDev ? clerkFallbackStore : undefined
+      );
+    }
+    return clerkPostgresStore;
+  }
+
+  return clerkFallbackStore;
+}
+
 // ── Composition root helper ───────────────────────────────────────────────────
-// Clerk tokens use the Clerk-scoped store; Supabase tokens forward the user JWT
-// so the Supabase client remains user-scoped and RLS-safe.
+// Clerk tokens use the Clerk Postgres adapter (with dev/test fallback); Supabase tokens
+// forward the user JWT so the Supabase client remains user-scoped and RLS-safe.
 
 function makeOrchestrator(authToken: string): ExamOrchestrator {
   if (isClerkTokenCandidate(authToken)) {
     return new ExamOrchestrator(
-      clerkExamStore,
+      getClerkExamStore(),
       generateExam,
       evaluateAnswer as any
     );
@@ -156,7 +185,7 @@ function makeOrchestrator(authToken: string): ExamOrchestrator {
   );
 }
 
-const MAX_MATERIALS_PER_EXAM = 3;
+const MAX_MATERIALS_PER_EXAM = STANDARD_MAX_MATERIALS;
 
 // Extract the Bearer token from a request - returns null and sends 401 if missing.
 function requireToken(req: Request, res: Response): string | null {
@@ -186,7 +215,7 @@ router.get(
     const userId = req.user!.id;
     const email = req.user?.email;
     const role = req.user?.role;
-    const quota = dailyExamLimitService.getQuotaStatus(userId, email, new Date(), role);
+    const quota = await dailyExamLimitService.getQuotaStatusAsync(userId, email, new Date(), role);
 
     res.setHeader('X-Daily-Exam-Limit', quota.isUnlimited ? 'unlimited' : String(quota.limit));
     res.setHeader('X-Daily-Exam-Remaining', quota.isUnlimited ? 'unlimited' : String(quota.remaining));
@@ -220,34 +249,36 @@ router.post(
     const userEmail = req.user?.email;
     const userRole = req.user?.role;
     const isExempt = dailyExamLimitService.isExemptUser(req.user);
+    const effectiveMaxMaterials = isExempt ? ADMIN_MAX_MATERIALS : MAX_MATERIALS_PER_EXAM;
     const { title, topics, subject, description, type, difficulty, numQuestions, timeLimit, materials } = req.body;
 
-    if (!isExempt && Array.isArray(materials) && materials.length > MAX_MATERIALS_PER_EXAM) {
+    if (Array.isArray(materials) && materials.length > effectiveMaxMaterials) {
       logger.warn('[exam/generate] Material count exceeded limit', {
         userId,
         count: materials.length,
-        limit: MAX_MATERIALS_PER_EXAM,
+        limit: effectiveMaxMaterials,
+        isExempt,
       });
       return res.status(400).json({
         error: 'Too many study materials',
         code: 'MAX_MATERIALS_EXCEEDED',
-        message: 'You can attach up to 3 study materials at a time.',
+        message: `You can attach up to ${effectiveMaxMaterials} study materials at a time.`,
       });
     }
 
-    // Enforce 3-exams-per-day cap per student (exempt admin/testing emails are unlimited)
-    const quotaCheck = dailyExamLimitService.checkQuota(userId, userEmail, new Date(), userRole);
-    res.setHeader('X-Daily-Exam-Limit', quotaCheck.status.isUnlimited ? 'unlimited' : String(quotaCheck.status.limit));
-    res.setHeader('X-Daily-Exam-Remaining', quotaCheck.status.isUnlimited ? 'unlimited' : String(quotaCheck.status.remaining));
-    res.setHeader('X-Daily-Exam-Unlimited', String(quotaCheck.status.isUnlimited));
+    // Atomically check and reserve one daily exam slot (Postgres RPC in prod, atomic local fallback in dev/test)
+    const quotaReservation = await dailyExamLimitService.reserveQuotaSlotAsync(userId, userEmail, new Date(), userRole);
+    res.setHeader('X-Daily-Exam-Limit', quotaReservation.status.isUnlimited ? 'unlimited' : String(quotaReservation.status.limit));
+    res.setHeader('X-Daily-Exam-Remaining', quotaReservation.status.isUnlimited ? 'unlimited' : String(quotaReservation.status.remaining));
+    res.setHeader('X-Daily-Exam-Unlimited', String(quotaReservation.status.isUnlimited));
 
-    if (!quotaCheck.allowed) {
-      logger.warn('[exam/generate] Daily exam limit reached', { userId, email: userEmail, used: quotaCheck.status.used });
+    if (!quotaReservation.allowed) {
+      logger.warn('[exam/generate] Daily exam limit reached', { userId, email: userEmail, used: quotaReservation.status.used });
       return res.status(429).json({
         error: 'Daily limit reached',
         code: 'DAILY_EXAM_LIMIT_REACHED',
-        message: `You have used all ${quotaCheck.status.limit} exams for today. Your daily limit resets at midnight UTC.`,
-        quota: quotaCheck.status,
+        message: `You have used all ${quotaReservation.status.limit} exams for today. Your daily limit resets at midnight UTC.`,
+        quota: quotaReservation.status,
       });
     }
 
@@ -255,12 +286,10 @@ router.post(
       const output = await makeOrchestrator(token).generate({
         userId, title, topics, subject, description, type, difficulty, numQuestions, timeLimit, materials,
       });
-      const updatedQuota = dailyExamLimitService.recordExamGenerated(userId, userEmail, new Date(), userRole);
-      res.setHeader('X-Daily-Exam-Remaining', updatedQuota.isUnlimited ? 'unlimited' : String(updatedQuota.remaining));
 
       return res.status(201).json({
         message: 'Exam generated successfully',
-        quota: updatedQuota,
+        quota: quotaReservation.status,
         exam: {
           id: output.exam.id, title: output.exam.title, description: output.exam.description,
           type: output.exam.type, difficulty: output.exam.difficulty,
@@ -274,6 +303,7 @@ router.post(
         })),
       });
     } catch (error: any) {
+      quotaReservation.rollback();
       logger.error('[exam/generate]', { message: error?.message, stack: error?.stack });
       const isTooShort = typeof error?.message === 'string' && error.message.includes('No questions');
       return res.status(500).json({

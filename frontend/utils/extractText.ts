@@ -1,7 +1,6 @@
 import { getAuthToken } from '../services/authToken';
 import { humanizeError } from './errorMessages';
-
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+import { apiUrl } from './apiBase';
 
 async function getAuthHeaders(explicitToken?: string | null): Promise<Record<string, string>> {
   const token = await getAuthToken(explicitToken);
@@ -38,7 +37,7 @@ export async function extractDocumentWithMeta(
 
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}/api/documents/extract-text`, {
+    response = await fetch(apiUrl('/api/documents/extract-text'), {
       method: 'POST',
       headers,
       body: formData,

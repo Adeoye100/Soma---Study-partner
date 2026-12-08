@@ -13,9 +13,12 @@ import {
   ADMIN_MAX_FILE_SIZE_MB,
 } from '@/services/dailyExamLimitService';
 import { materialReplicaService } from '@/services/materialReplicaService';
+import { config } from '@/config';
 import { logger } from '@/shared/utils/logger';
 
 const router = Router();
+const MAX_CONCURRENT_EXTRACTIONS_PER_USER = 2;
+const activeUserExtractions = new Map<string, number>();
 
 // File upload rate limiter: max 40 uploads per hour per regular user/IP (exempt accounts bypass)
 const uploadLimiter = rateLimit({
@@ -51,11 +54,16 @@ const adminUpload = multer({
   fileFilter: uploadFileFilter,
 });
 
+const validatorScanOpts = {
+  malwareScanEndpoint: config.fileUpload.malwareScanEndpoint || undefined,
+  useLocalClamAv: process.env.STRICT_CLAMAV_SCAN === 'true',
+};
+
 const standardValidator = new FileSecurityValidator(
-  createFileValidationConfig(STANDARD_MAX_FILE_SIZE_BYTES, false)
+  createFileValidationConfig(STANDARD_MAX_FILE_SIZE_BYTES, true, validatorScanOpts)
 );
 const adminValidator = new FileSecurityValidator(
-  createFileValidationConfig(ADMIN_MAX_FILE_SIZE_BYTES, false)
+  createFileValidationConfig(ADMIN_MAX_FILE_SIZE_BYTES, true, validatorScanOpts)
 );
 
 const handleSingleUpload = (req: Request, res: Response, next: (err?: any) => void) => {
@@ -102,11 +110,27 @@ router.post(
   handleSingleUpload,
   asyncHandler(async (req: Request, res: Response): Promise<any> => {
     const processingStartTime = Date.now();
-    
+    const user = (req as AuthenticatedRequest).user;
+    const userId = user?.id;
+    const concurrencyKey = userId || req.ip || 'anonymous';
+    const inFlight = activeUserExtractions.get(concurrencyKey) ?? 0;
+
+    if (inFlight >= MAX_CONCURRENT_EXTRACTIONS_PER_USER) {
+      logger.warn('[documents/extract-text] Per-user extraction concurrency limit reached', {
+        userId,
+        inFlight,
+      });
+      return res.status(429).json({
+        success: false,
+        error: 'You already have files being read right now. Wait a moment for them to finish before uploading another.',
+        code: 'CONCURRENT_UPLOAD_LIMIT',
+      });
+    }
+
+    activeUserExtractions.set(concurrencyKey, inFlight + 1);
+
     try {
       const file = (req as any).file;
-      const user = (req as AuthenticatedRequest).user;
-      const userId = user?.id;
       const isExempt = dailyExamLimitService.isExemptUser(user);
       const activeValidator = isExempt ? adminValidator : standardValidator;
 
@@ -174,12 +198,14 @@ router.post(
               processingTimeMs: processingTime,
             },
           });
-          replicaSummary = {
-            id: saved.id,
-            compressedBytes: saved.compressedBytes,
-            uncompressedBytes: saved.uncompressedBytes,
-            sha256: saved.sha256,
-          };
+          if (saved) {
+            replicaSummary = {
+              id: saved.id,
+              compressedBytes: saved.compressedBytes,
+              uncompressedBytes: saved.uncompressedBytes,
+              sha256: saved.sha256,
+            };
+          }
         } catch (replicaErr: any) {
           logger.error('[documents/extract-text] Failed to persist compressed replica', {
             userId,
@@ -203,6 +229,7 @@ router.post(
           warnings: extractionResult.warnings || [],
           processingTimeMs: processingTime,
           replica: replicaSummary,
+          replicaStatus: replicaSummary ? 'saved' : 'unavailable',
         }
       });
 
@@ -226,6 +253,13 @@ router.post(
         error: message,
         code: isKnownOperationalError ? err.code : 'EXTRACTION_ERROR'
       });
+    } finally {
+      const current = activeUserExtractions.get(concurrencyKey) ?? 1;
+      if (current <= 1) {
+        activeUserExtractions.delete(concurrencyKey);
+      } else {
+        activeUserExtractions.set(concurrencyKey, current - 1);
+      }
     }
   })
 );
@@ -299,23 +333,26 @@ router.delete(
     }
 
     const deleted = await materialReplicaService.deleteReplica(id, userId);
-    return res.status(200).json({ success: true, deleted });
+    if (!deleted) {
+      return res.status(404).json({
+        success: false,
+        deleted: false,
+        error: 'We could not find a saved copy of that study file.',
+      });
+    }
+    return res.status(200).json({ success: true, deleted: true });
   })
 );
 
 /**
  * @route   GET /api/documents/health
- * @desc    Health check
+ * @desc    Public minimal liveness check (no internal processor or binary disclosure)
  * @access  Public
  */
-router.get('/health', async (_req: Request, res: Response) => {
-  const capabilities = await freeOcrService.getCapabilities();
+router.get('/health', (_req: Request, res: Response) => {
   return res.status(200).json({
     success: true,
-    service: 'document-extraction',
     status: 'healthy',
-    processors: ['pdf-parse', 'mammoth-docx', 'plain-text', 'gemini-vision-ocr', 'tesseract-ocr'],
-    capabilities,
   });
 });
 

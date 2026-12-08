@@ -1,0 +1,16 @@
+node_modules
+dist
+logs
+uploads
+temp
+quarantine
+coverage
+.env
+.env.*
+.git
+.gitignore
+*.log
+*.tsbuildinfo
+src/**/*.test.ts
+compilation_output.txt
+full_tsc_output.txt

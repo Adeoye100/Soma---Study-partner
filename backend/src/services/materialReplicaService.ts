@@ -12,6 +12,8 @@ const gunzipAsync = promisify(zlib.gunzip);
 
 const INLINE_GZIP_PREFIX = 'gz:v1:';
 const MAX_LOCAL_REPLICAS = 200;
+export const MAX_DECOMPRESSED_TEXT_BYTES = 5 * 1024 * 1024; // 5 MB expansion bound
+export const MAX_COMPRESSED_PAYLOAD_BYTES = 5 * 1024 * 1024; // 5 MB compressed bound
 
 export interface CompressedTextPayload {
   compressedBase64: string;
@@ -57,9 +59,17 @@ export interface SaveReplicaInput {
  * Compress extracted text with level-9 gzip and compute its SHA-256 hash.
  */
 export async function compressMaterialText(text: string): Promise<CompressedTextPayload> {
-  const inputBuffer = Buffer.from(text, 'utf8');
+  const rawBuffer = Buffer.from(text, 'utf8');
+  const inputBuffer =
+    rawBuffer.length > MAX_DECOMPRESSED_TEXT_BYTES
+      ? rawBuffer.subarray(0, MAX_DECOMPRESSED_TEXT_BYTES)
+      : rawBuffer;
   const sha256 = crypto.createHash('sha256').update(inputBuffer).digest('hex');
   const compressed = await gzipAsync(inputBuffer, { level: zlib.constants.Z_BEST_COMPRESSION });
+
+  if (compressed.length > MAX_COMPRESSED_PAYLOAD_BYTES) {
+    throw new Error('Compressed material replica exceeds maximum allowed size');
+  }
 
   return {
     compressedBase64: compressed.toString('base64'),
@@ -70,15 +80,21 @@ export async function compressMaterialText(text: string): Promise<CompressedText
 }
 
 /**
- * Decompress a base64-encoded gzip payload back to UTF-8 text.
+ * Decompress a base64-encoded gzip payload back to UTF-8 text with a strict output size bound.
  */
-export async function decompressMaterialText(encoded: string): Promise<string> {
+export async function decompressMaterialText(
+  encoded: string,
+  maxOutputLength: number = MAX_DECOMPRESSED_TEXT_BYTES
+): Promise<string> {
   if (!encoded) return '';
   const stripped = encoded.startsWith(INLINE_GZIP_PREFIX)
     ? encoded.slice(INLINE_GZIP_PREFIX.length)
     : encoded;
   const compressedBuffer = Buffer.from(stripped, 'base64');
-  const decompressed = await gunzipAsync(compressedBuffer);
+  if (compressedBuffer.length > MAX_COMPRESSED_PAYLOAD_BYTES) {
+    throw new Error('Compressed replica payload exceeds maximum allowed size');
+  }
+  const decompressed = await gunzipAsync(compressedBuffer, { maxOutputLength });
   return decompressed.toString('utf8');
 }
 
@@ -131,6 +147,7 @@ export class MaterialReplicaService {
   private readonly storePath: string;
   private readonly persistToDisk: boolean;
   private readonly useRemoteDb: boolean;
+  private readonly allowLocalFallback: boolean;
   private readonly localReplicas = new Map<string, StoredReplicaRow>();
   private supabaseClient: SupabaseClient | null = null;
 
@@ -138,10 +155,15 @@ export class MaterialReplicaService {
     storePath?: string;
     persistToDisk?: boolean;
     useRemoteDb?: boolean;
+    allowLocalFallback?: boolean;
   }) {
-    const isTest = process.env.NODE_ENV === 'test';
+    const nodeEnv = process.env.NODE_ENV;
+    const isTest = nodeEnv === 'test';
+    const isDev = nodeEnv === 'development';
     this.storePath = options?.storePath || path.resolve(process.cwd(), 'logs', 'material-replicas.json');
-    this.persistToDisk = options?.persistToDisk ?? !isTest;
+    // Only allow local disk fallback in explicit development; test uses in-memory only; production fails closed.
+    this.allowLocalFallback = options?.allowLocalFallback ?? (isDev || isTest);
+    this.persistToDisk = options?.persistToDisk ?? isDev;
     this.useRemoteDb = options?.useRemoteDb ?? !isTest;
 
     if (this.persistToDisk) {
@@ -188,7 +210,9 @@ export class MaterialReplicaService {
       const rows = [...this.localReplicas.values()]
         .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
         .slice(0, MAX_LOCAL_REPLICAS);
-      fs.writeFileSync(this.storePath, JSON.stringify({ replicas: rows }), 'utf8');
+      const tmpPath = `${this.storePath}.tmp.${process.pid}`;
+      fs.writeFileSync(tmpPath, JSON.stringify({ replicas: rows }), { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmpPath, this.storePath);
     } catch (err: any) {
       logger.warn('[MaterialReplicaService] Could not flush local replica store', {
         error: err?.message,
@@ -221,7 +245,7 @@ export class MaterialReplicaService {
     return row;
   }
 
-  async saveReplica(input: SaveReplicaInput): Promise<MaterialReplicaSummary> {
+  async saveReplica(input: SaveReplicaInput): Promise<MaterialReplicaSummary | null> {
     const compressed = await compressMaterialText(input.extractedText);
     const now = new Date().toISOString();
     const preview = input.extractedText.slice(0, 220).trim() + (input.extractedText.length > 220 ? '...' : '');
@@ -269,7 +293,9 @@ export class MaterialReplicaService {
 
         if (!error && data) {
           const mapped = mapSupabaseRow(data);
-          this.upsertLocal(mapped);
+          if (this.allowLocalFallback) {
+            this.upsertLocal(mapped);
+          }
           logger.info('[MaterialReplicaService] Saved compressed replica to database', {
             replicaId: mapped.id,
             userId: mapped.userId,
@@ -281,20 +307,27 @@ export class MaterialReplicaService {
         }
 
         if (error) {
-          logger.warn('[MaterialReplicaService] Database replica upsert fell back to local store', {
+          logger.error('[MaterialReplicaService] Database replica upsert failed', {
             userId: input.userId,
             fileName: input.fileName,
             error: error.message,
             code: error.code,
+            allowLocalFallback: this.allowLocalFallback,
           });
         }
       } catch (err: any) {
-        logger.warn('[MaterialReplicaService] Database replica upsert exception, using local store', {
+        logger.error('[MaterialReplicaService] Database replica upsert exception', {
           userId: input.userId,
           fileName: input.fileName,
           error: err?.message,
+          allowLocalFallback: this.allowLocalFallback,
         });
       }
+    }
+
+    if (!this.allowLocalFallback) {
+      // Fail closed in production: never write multi-tenant content to shared local disk
+      return null;
     }
 
     const stored = this.upsertLocal(baseRow);
@@ -328,6 +361,10 @@ export class MaterialReplicaService {
           error: err?.message,
         });
       }
+    }
+
+    if (!this.allowLocalFallback) {
+      return [];
     }
 
     return [...this.localReplicas.values()]
@@ -370,6 +407,10 @@ export class MaterialReplicaService {
       }
     }
 
+    if (!this.allowLocalFallback) {
+      return null;
+    }
+
     const local = this.localReplicas.get(id);
     if (!local || local.userId !== userId) {
       return null;
@@ -384,16 +425,17 @@ export class MaterialReplicaService {
     const supabase = this.getSupabase();
     if (supabase) {
       try {
-        const { error } = await supabase
+        const { data, error } = await supabase
           .from('material_replicas')
           .delete()
           .eq('id', id)
-          .eq('user_id', userId);
+          .eq('user_id', userId)
+          .select('id');
 
-        if (!error) {
+        if (!error && Array.isArray(data) && data.length > 0) {
           deletedRemote = true;
-        } else {
-          logger.warn('[MaterialReplicaService] Database deleteReplica fell back to local store', {
+        } else if (error) {
+          logger.error('[MaterialReplicaService] Database deleteReplica failed', {
             id,
             userId,
             error: error.message,
@@ -401,7 +443,7 @@ export class MaterialReplicaService {
           });
         }
       } catch (err: any) {
-        logger.warn('[MaterialReplicaService] Database deleteReplica exception, using local store', {
+        logger.error('[MaterialReplicaService] Database deleteReplica exception', {
           id,
           userId,
           error: err?.message,
@@ -409,12 +451,14 @@ export class MaterialReplicaService {
       }
     }
 
-    const existing = this.localReplicas.get(id);
     let deletedLocal = false;
-    if (existing && existing.userId === userId) {
-      this.localReplicas.delete(id);
-      this.flushToDisk();
-      deletedLocal = true;
+    if (this.allowLocalFallback) {
+      const existing = this.localReplicas.get(id);
+      if (existing && existing.userId === userId) {
+        this.localReplicas.delete(id);
+        this.flushToDisk();
+        deletedLocal = true;
+      }
     }
 
     return deletedRemote || deletedLocal;

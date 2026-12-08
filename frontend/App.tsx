@@ -11,6 +11,8 @@ import LandingPage from './components/LandingPage';
 import AuthCallback from './pages/auth/callback';
 import { useAuth } from './context/AuthContext';
 import { useSessionHeartbeat } from './src/hooks/useSessionHeartbeat';
+import { clearAllSessionMaterials } from './utils/browserMaterialStore';
+import { setActivePinAccount } from './services/pinnedQuestions';
 
 const App: React.FC = () => {
   const { session, user, loading } = useAuth();
@@ -20,10 +22,14 @@ const App: React.FC = () => {
   useSessionHeartbeat();
 
   useEffect(() => {
+    clearAllSessionMaterials();
+    setActivePinAccount(user?.id ?? null);
     setCurrentUser(user);
-  }, [user]);
+  }, [user?.id, user]);
 
   const handleLogout = async () => {
+    clearAllSessionMaterials();
+    setActivePinAccount(null);
     try {
       await clerkSignOut();
     } catch {

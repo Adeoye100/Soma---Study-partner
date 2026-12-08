@@ -465,6 +465,46 @@ export class MaterialService {
     }
   }
 
+  static async findByIdForUser(id: string, userId: string): Promise<Material | null> {
+    try {
+      const { data, error } = await supabaseAdmin
+        .from('materials')
+        .select('*')
+        .eq('id', id)
+        .eq('user_id', userId)
+        .single();
+
+      if (error && error.code !== 'PGRST116') {
+        throw new DatabaseError(`Error finding material: ${error.message}`, { error });
+      }
+
+      return data;
+    } catch (error) {
+      winston.error('Error in findByIdForUser:', error);
+      throw error;
+    }
+  }
+
+  static async deleteForUser(id: string, userId: string): Promise<boolean> {
+    try {
+      const { data, error } = await supabaseAdmin
+        .from('materials')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', userId)
+        .select('id');
+
+      if (error) {
+        throw new DatabaseError(`Error deleting material: ${error.message}`, { error });
+      }
+
+      return Array.isArray(data) && data.length > 0;
+    } catch (error) {
+      winston.error('Error in deleteForUser:', error);
+      throw error;
+    }
+  }
+
   static async delete(id: string): Promise<void> {
     try {
       const { error } = await supabaseAdmin
@@ -499,6 +539,34 @@ export class ExamResultService {
       return data;
     } catch (error) {
       winston.error('Error in create:', error);
+      throw error;
+    }
+  }
+
+  static async findByExamIdForUser(
+    examId: string,
+    userId: string,
+    page = 1,
+    limit = 10
+  ): Promise<{ data: ExamResult[]; total: number }> {
+    try {
+      const offset = (page - 1) * limit;
+
+      const { data, error, count } = await supabaseAdmin
+        .from('exam_results')
+        .select('*', { count: 'exact' })
+        .eq('exam_id', examId)
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+        .range(offset, offset + limit - 1);
+
+      if (error) {
+        throw new DatabaseError(`Error finding exam results: ${error.message}`, { error });
+      }
+
+      return { data: data || [], total: count || 0 };
+    } catch (error) {
+      winston.error('Error in findByExamIdForUser:', error);
       throw error;
     }
   }
@@ -543,6 +611,46 @@ export class ExamResultService {
       return { data: data || [], total: count || 0 };
     } catch (error) {
       winston.error('Error in findByUserId:', error);
+      throw error;
+    }
+  }
+
+  static async findByIdForUser(id: string, userId: string): Promise<ExamResult | null> {
+    try {
+      const { data, error } = await supabaseAdmin
+        .from('exam_results')
+        .select('*')
+        .eq('id', id)
+        .eq('user_id', userId)
+        .single();
+
+      if (error && error.code !== 'PGRST116') {
+        throw new DatabaseError(`Error finding exam result: ${error.message}`, { error });
+      }
+
+      return data;
+    } catch (error) {
+      winston.error('Error in findByIdForUser:', error);
+      throw error;
+    }
+  }
+
+  static async deleteForUser(id: string, userId: string): Promise<boolean> {
+    try {
+      const { data, error } = await supabaseAdmin
+        .from('exam_results')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', userId)
+        .select('id');
+
+      if (error) {
+        throw new DatabaseError(`Error deleting exam result: ${error.message}`, { error });
+      }
+
+      return Array.isArray(data) && data.length > 0;
+    } catch (error) {
+      winston.error('Error in deleteForUser:', error);
       throw error;
     }
   }

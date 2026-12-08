@@ -163,10 +163,11 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
             />
           )}
 
-          {currentView === 'analytics' && <Page2Analytics history={history} />}
+          {currentView === 'analytics' && <Page2Analytics history={history} userId={user.id} />}
 
           {currentView === 'history' && (
             <Page3History
+              userId={user.id}
               history={history}
               onViewResult={onViewResult}
               onClearHistory={onClearHistory}
@@ -174,7 +175,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
             />
           )}
 
-          {currentView === 'library' && <Page4Library />}
+          {currentView === 'library' && <Page4Library userId={user.id} />}
         </main>
       </div>
     </div>

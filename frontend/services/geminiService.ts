@@ -1,5 +1,6 @@
 import { getAuthToken } from './authToken';
 import { humanizeError, toUserFriendlyError } from '../utils/errorMessages';
+import { apiUrl } from '../utils/apiBase';
 import type { ExamConfig, Material, Question, UserAnswer, Evaluation } from '../types';
 import { ExamType, TimeIntensity, Difficulty } from '../types';
 
@@ -42,7 +43,7 @@ export const getExamHistory = async (limit = 50): Promise<BackendExamHistoryItem
   try {
     const token = await getAuthToken();
     if (!token) return [];
-    const response = await fetch(`/api/exam/history?limit=${encodeURIComponent(String(limit))}`, {
+    const response = await fetch(apiUrl(`/api/exam/history?limit=${encodeURIComponent(String(limit))}`), {
       method: 'GET',
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -58,7 +59,7 @@ export const getDailyExamQuota = async (): Promise<DailyExamQuota | null> => {
   try {
     const token = await getAuthToken();
     if (!token) return null;
-    const response = await fetch('/api/exam/quota', {
+    const response = await fetch(apiUrl('/api/exam/quota'), {
       method: 'GET',
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -118,7 +119,7 @@ export const generateExam = async (config: ExamConfig, materials: Material[]): P
 
   let response: Response;
   try {
-    response = await fetch('/api/exam/generate', {
+    response = await fetch(apiUrl('/api/exam/generate'), {
       method: 'POST',
       headers,
       body: JSON.stringify(payload)
@@ -177,7 +178,7 @@ export const evaluateAnswer = async (question: Question, userAnswer: string): Pr
 
   let response: Response;
   try {
-    response = await fetch('/api/exam/evaluate', {
+    response = await fetch(apiUrl('/api/exam/evaluate'), {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -241,7 +242,7 @@ export const evaluateExam = async (
 
   let response: Response;
   try {
-    response = await fetch('/api/exam/evaluate', {
+    response = await fetch(apiUrl('/api/exam/evaluate'), {
       method: 'POST',
       headers,
       body: JSON.stringify({

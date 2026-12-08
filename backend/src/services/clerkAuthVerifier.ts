@@ -158,6 +158,14 @@ async function fetchJwksKeys(forceRefresh = false): Promise<JwkKey[]> {
   return body.keys;
 }
 
+const ALLOWED_TOKEN_ROLES = new Set(['student', 'educator']);
+
+function normalizeTokenRole(rawRole: unknown): string {
+  if (typeof rawRole !== 'string') return 'student';
+  const normalized = rawRole.trim().toLowerCase();
+  return ALLOWED_TOKEN_ROLES.has(normalized) ? normalized : 'student';
+}
+
 function buildUserFromPayload(payload: JwtPayload): ClerkVerifiedUser {
   const sub = typeof payload.sub === 'string' ? payload.sub : '';
   if (!sub) {
@@ -169,7 +177,7 @@ function buildUserFromPayload(payload: JwtPayload): ClerkVerifiedUser {
     (typeof payload.primary_email === 'string' && payload.primary_email) ||
     `${sub}@clerk.local`;
 
-  const role =
+  const rawRole =
     (typeof payload.role === 'string' && payload.role) ||
     (typeof (payload.metadata as Record<string, unknown> | undefined)?.role === 'string'
       ? ((payload.metadata as Record<string, unknown>).role as string)
@@ -180,7 +188,7 @@ function buildUserFromPayload(payload: JwtPayload): ClerkVerifiedUser {
     email,
     username: typeof payload.username === 'string' ? payload.username : undefined,
     full_name: typeof payload.name === 'string' ? payload.name : undefined,
-    role,
+    role: normalizeTokenRole(rawRole),
   };
 }
 
@@ -216,11 +224,23 @@ async function resolveSigningKey(token: string): Promise<string | crypto.KeyObje
 export async function verifyClerkToken(token: string): Promise<ClerkVerifiedUser> {
   const signingKey = await resolveSigningKey(token);
 
+  const explicitIssuer = process.env.CLERK_ISSUER?.trim();
+  const publishableKey = process.env.PUBLIC_CLERK_PUBLISHABLE_KEY || process.env.CLERK_PUBLISHABLE_KEY;
+  const derivedHost = deriveClerkFrontendApiHost(publishableKey);
+  const expectedIssuer =
+    explicitIssuer ||
+    (process.env.NODE_ENV !== 'test' && derivedHost ? `https://${derivedHost}` : undefined);
+  const expectedAudience = process.env.CLERK_AUDIENCE?.trim() || undefined;
+
+  const verifyOptions: jwt.VerifyOptions = {
+    algorithms: ['RS256'],
+    clockTolerance: 10,
+    ...(expectedIssuer ? { issuer: expectedIssuer } : {}),
+    ...(expectedAudience ? { audience: expectedAudience } : {}),
+  };
+
   try {
-    const payload = jwt.verify(token, signingKey, {
-      algorithms: ['RS256'],
-      clockTolerance: 10,
-    }) as JwtPayload;
+    const payload = jwt.verify(token, signingKey, verifyOptions) as JwtPayload;
     const verifiedUser = buildUserFromPayload(payload);
 
     // Default Clerk session JWTs omit the email claim; resolve verified primary email

@@ -35,6 +35,7 @@ import {
 
 interface Page2AnalyticsProps {
   history: ExamResult[];
+  userId?: string;
 }
 
 interface NormalizedExamRecord {
@@ -187,9 +188,9 @@ function computeStatusAndDelta(
   return { delta: `${diff}% Focus Area`, status: '[Review Needed]' };
 }
 
-export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
+export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history, userId }) => {
   const [backendExams, setBackendExams] = useState<BackendExamHistoryItem[]>([]);
-  const [uploadedFiles, setUploadedFiles] = useState<UploadedFileRecord[]>(() => loadUploadedFiles());
+  const [uploadedFiles, setUploadedFiles] = useState<UploadedFileRecord[]>(() => loadUploadedFiles(userId));
   const [isSyncing, setIsSyncing] = useState<boolean>(true);
   const [selectedAttributeId, setSelectedAttributeId] = useState<string>('precision');
 
@@ -198,14 +199,14 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history }) => {
 
   const syncAnalytics = useCallback(async () => {
     setIsSyncing(true);
-    setUploadedFiles(loadUploadedFiles());
+    setUploadedFiles(loadUploadedFiles(userId));
     try {
       const remote = await getExamHistory(50);
       setBackendExams(remote);
     } finally {
       setIsSyncing(false);
     }
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     void syncAnalytics();

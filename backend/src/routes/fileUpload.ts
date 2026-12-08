@@ -1,10 +1,11 @@
 import { Router, Request, Response } from 'express';
 import { asyncHandler } from '@/middleware/errorHandler';
-import { AuthenticatedRequest, optionalAuthMiddleware } from '@/middleware/auth';
+import { AuthenticatedRequest, authMiddleware } from '@/middleware/auth';
 import { SecureFileProcessor, FileProcessorConfig } from '@/services/file-processing';
 import {
   dailyExamLimitService,
   STANDARD_MAX_MATERIALS,
+  ADMIN_MAX_MATERIALS,
   STANDARD_MAX_FILE_SIZE_BYTES,
   ADMIN_MAX_FILE_SIZE_BYTES,
   STANDARD_MAX_FILE_SIZE_MB,
@@ -19,6 +20,8 @@ import { logger } from '@/shared/utils/logger';
 const MAX_MATERIALS_PER_UPLOAD = STANDARD_MAX_MATERIALS;
 
 const router = Router();
+// Require authentication on all dormant file-upload routes so mounting this router never opens anonymous paths.
+router.use(authMiddleware);
 
 const fileProcessorConfig: FileProcessorConfig = {
   maxFileSize: config.fileUpload.maxFileSize,
@@ -61,6 +64,7 @@ const adminUpload = multer({
   storage,
   limits: {
     fileSize: ADMIN_MAX_FILE_SIZE_BYTES,
+    files: ADMIN_MAX_MATERIALS,
   },
   fileFilter
 });
@@ -69,8 +73,9 @@ const handleMultiUpload = (req: Request, res: Response, next: (err?: any) => voi
   const user = (req as AuthenticatedRequest).user;
   const isExempt = dailyExamLimitService.isExemptUser(user);
   const uploader = isExempt
-    ? adminUpload.array('files')
+    ? adminUpload.array('files', ADMIN_MAX_MATERIALS)
     : standardUpload.array('files', MAX_MATERIALS_PER_UPLOAD);
+  const maxFiles = isExempt ? ADMIN_MAX_MATERIALS : MAX_MATERIALS_PER_UPLOAD;
   const maxMb = isExempt ? ADMIN_MAX_FILE_SIZE_MB : STANDARD_MAX_FILE_SIZE_MB;
 
   uploader(req, res, (err: any) => {
@@ -86,7 +91,7 @@ const handleMultiUpload = (req: Request, res: Response, next: (err?: any) => voi
       res.status(400).json({
         error: 'Too many study materials',
         code: 'MAX_MATERIALS_EXCEEDED',
-        message: 'You can attach up to 3 study materials at a time.'
+        message: `You can attach up to ${maxFiles} study materials at a time.`
       });
       return;
     }
@@ -134,7 +139,7 @@ const handleSingleUpload = (req: Request, res: Response, next: (err?: any) => vo
   });
 };
 
-router.post('/upload', optionalAuthMiddleware, handleMultiUpload, asyncHandler(async (req: Request, res: Response) => {
+router.post('/upload', handleMultiUpload, asyncHandler(async (req: Request, res: Response) => {
   const files = (req as any).files as any[];
   const userId = (req as any).user?.id;
   const correlationId = req.headers['x-correlation-id'] as string || uuidv4();
@@ -229,7 +234,7 @@ router.post('/upload', optionalAuthMiddleware, handleMultiUpload, asyncHandler(a
   res.status(errors.length > 0 ? 207 : 201).json(response);
 }));
 
-router.post('/upload/single', optionalAuthMiddleware, handleSingleUpload, asyncHandler(async (req: Request, res: Response) => {
+router.post('/upload/single', handleSingleUpload, asyncHandler(async (req: Request, res: Response) => {
   const file = req.file;
   const userId = (req as AuthenticatedRequest).user?.id;
   const correlationId = req.headers['x-correlation-id'] as string || uuidv4();
@@ -368,7 +373,16 @@ router.get('/supported-types', asyncHandler(async (req: Request, res: Response) 
 }));
 
 router.get('/logs', asyncHandler(async (req: Request, res: Response) => {
-  const limit = parseInt(req.query.limit as string) || 100;
+  const user = (req as AuthenticatedRequest).user;
+  if (!dailyExamLimitService.isExemptUser(user)) {
+    res.status(403).json({
+      error: 'Access denied',
+      message: 'You do not have permission to view upload logs.',
+    });
+    return;
+  }
+
+  const limit = Math.min(parseInt(req.query.limit as string) || 100, 200);
   const logs = fileProcessor.getUploadLogs(limit);
   
   res.json({

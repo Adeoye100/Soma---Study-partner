@@ -17,6 +17,7 @@ import { ExamResult } from '../../types';
 import { UploadedFileRecord } from './types';
 import {
   deleteBrowserMaterial,
+  getLocalIndexKey,
   hydrateMaterialContent,
   listBrowserMaterials,
   syncRemoteReplicasToBrowser,
@@ -24,6 +25,7 @@ import {
 import { getAuthToken } from '../../services/authToken';
 
 interface Page3HistoryProps {
+  userId?: string;
   history: ExamResult[];
   onViewResult: (result: ExamResult) => void;
   onClearHistory: () => void;
@@ -31,6 +33,7 @@ interface Page3HistoryProps {
 }
 
 export const Page3History: React.FC<Page3HistoryProps> = ({
+  userId,
   history,
   onViewResult,
   onClearHistory,
@@ -39,58 +42,32 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
   const [activeTab, setActiveTab] = useState<'exams' | 'files'>('exams');
   const [searchQuery, setSearchQuery] = useState('');
   const [uploadedFiles, setUploadedFiles] = useState<UploadedFileRecord[]>([]);
+  const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
 
-  // Load uploaded files synchronously from localStorage, then hydrate from browser IndexedDB and synced database replicas
+  // Load uploaded files synchronously from account-scoped localStorage, then hydrate from browser IndexedDB and synced database replicas
   useEffect(() => {
     let active = true;
+    const indexKey = getLocalIndexKey(userId);
     try {
-      const saved = localStorage.getItem('soma_uploaded_files');
+      const saved = localStorage.getItem(indexKey);
       if (saved) {
         setUploadedFiles(JSON.parse(saved));
       } else {
-        // Initial baseline demo files
-        const demoFiles: UploadedFileRecord[] = [
-          {
-            id: 'file_1',
-            name: 'Advanced_Algorithms_Lecture_04.pdf',
-            size: 2450000,
-            type: 'application/pdf',
-            uploadedAt: new Date(Date.now() - 1000 * 60 * 60 * 5).toISOString(),
-            contentSnippet: 'Dynamic programming formulations, memoization vs tabulation, Bellman-Ford shortest paths and DAG relaxations.',
-          },
-          {
-            id: 'file_2',
-            name: 'Neuroscience_Synaptic_Transmission.pdf',
-            size: 1820000,
-            type: 'application/pdf',
-            uploadedAt: new Date(Date.now() - 1000 * 60 * 60 * 28).toISOString(),
-            contentSnippet: 'Action potential kinetics, voltage-gated ion channels, neurotransmitter vesicle release at the presynaptic membrane.',
-          },
-          {
-            id: 'file_3',
-            name: 'Constitutional_Law_Summary.docx',
-            size: 890000,
-            type: 'application/docx',
-            uploadedAt: new Date(Date.now() - 1000 * 60 * 60 * 72).toISOString(),
-            contentSnippet: 'Judicial review precedents, separation of powers, Commerce Clause interpretations from 1937 to modern jurisprudence.',
-          },
-        ];
-        setUploadedFiles(demoFiles);
-        localStorage.setItem('soma_uploaded_files', JSON.stringify(demoFiles));
+        setUploadedFiles([]);
       }
     } catch {
-      // ignore
+      setUploadedFiles([]);
     }
 
     void (async () => {
       try {
-        const local = await listBrowserMaterials();
+        const local = await listBrowserMaterials(userId);
         if (active && local.length > 0) {
           setUploadedFiles(local);
         }
         const token = await getAuthToken().catch(() => null);
         if (token) {
-          const synced = await syncRemoteReplicasToBrowser(token);
+          const synced = await syncRemoteReplicasToBrowser(token, userId);
           if (active && synced.length > 0) {
             setUploadedFiles(synced);
           }
@@ -103,12 +80,17 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
     return () => {
       active = false;
     };
-  }, []);
+  }, [userId]);
 
   const handleDeleteFile = (file: UploadedFileRecord) => {
+    setDeleteNotice(null);
     const updated = uploadedFiles.filter((f) => f.id !== file.id);
     setUploadedFiles(updated);
-    void deleteBrowserMaterial(file.id, file.replicaId);
+    void deleteBrowserMaterial(file.id, file.replicaId, undefined, userId).then((res) => {
+      if (file.replicaId && !res.remoteDeleted) {
+        setDeleteNotice('Removed from this browser, but we could not confirm deletion of the synced server copy. Try again when online.');
+      }
+    });
   };
 
   const handleLaunchFromFile = (file: UploadedFileRecord) => {
@@ -116,7 +98,7 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
       onStartNewExam(file);
       return;
     }
-    void hydrateMaterialContent(file).then((hydrated) => {
+    void hydrateMaterialContent(file, undefined, userId).then((hydrated) => {
       onStartNewExam(hydrated);
     });
   };
@@ -320,6 +302,12 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
       {/* TAB 2: Uploaded Materials Archive */}
       {activeTab === 'files' && (
         <div className="flex flex-col gap-3">
+          {deleteNotice && (
+            <div className="p-3 bg-amber-950/40 border border-amber-700 text-amber-200 text-xs flex items-center gap-2" role="status">
+              <AlertCircle className="size-4 shrink-0 text-amber-400" />
+              <span>{deleteNotice}</span>
+            </div>
+          )}
           {filteredFiles.length === 0 ? (
             <div className="p-12 text-center bg-surface-1 border border-border flex flex-col items-center justify-center gap-3">
               <FileText className="size-8 text-text-3" />

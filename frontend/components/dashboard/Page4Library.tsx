@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Layers,
   RotateCw,
@@ -8,7 +8,12 @@ import {
   X
 } from 'lucide-react';
 import { Flashcard } from './types';
-import { PinnedQuestion, loadPinnedQuestions, removePinnedQuestion } from '../../services/pinnedQuestions';
+import {
+  PinnedQuestion,
+  loadPinnedQuestions,
+  removePinnedQuestion,
+  syncPinnedQuestionsFromServer,
+} from '../../services/pinnedQuestions';
 
 const INITIAL_CARDS: Flashcard[] = [
   {
@@ -122,11 +127,26 @@ const VaultCard: React.FC<VaultCardProps> = ({
   );
 };
 
-export const Page4Library: React.FC = () => {
+interface Page4LibraryProps {
+  userId?: string;
+}
+
+export const Page4Library: React.FC<Page4LibraryProps> = ({ userId }) => {
   const cards = INITIAL_CARDS;
   const [pinnedQuestions, setPinnedQuestions] = useState<PinnedQuestion[]>(() => loadPinnedQuestions());
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    setPinnedQuestions(loadPinnedQuestions());
+    void syncPinnedQuestionsFromServer().then((synced) => {
+      if (active) setPinnedQuestions(synced);
+    });
+    return () => {
+      active = false;
+    };
+  }, [userId]);
 
   const categories = [
     'All',

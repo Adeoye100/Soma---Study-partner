@@ -1303,13 +1303,8 @@ export const evaluateAnswerEnhanced = evaluateAnswer;
 
 export const getServiceStatus = () => {
   return {
-    totalKeys: apiKeys.length,
-    currentKeyIndex,
-    availableKeys: apiKeys.map((_, index) => ({
-      index,
-      isActive: index === currentKeyIndex,
-      prefix: apiKeys[index]?.substring(0, 8) + '...'
-    })),
+    configured: apiKeys.length > 0,
+    keyCount: apiKeys.length,
     timestamp: new Date().toISOString()
   };
 };

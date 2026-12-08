@@ -95,9 +95,10 @@ app.use(
 );
 
 // ── Body / compression / logging ─────────────────────────────────────────────
-
-app.use(express.json({ limit: '100mb' }));
-app.use(express.urlencoded({ extended: true, limit: '100mb' }));
+// Tight 2 MB global body limit prevents memory exhaustion; /api/exam/generate mounts a 10 MB route-specific limit.
+app.use('/api/exam/generate', express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '2mb' }));
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 app.use(compression());
 app.use(morgan('combined', { stream: { write: msg => logger.info(msg.trim()) } }));
 
@@ -108,15 +109,12 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
   next();
 });
 
-// ── Health checks (no auth) ───────────────────────────────────────────────────
+// ── Health checks (no auth, minimal public liveness only) ────────────────────
 
 app.get('/health', (_req: Request, res: Response) =>
   res.json({
     status: 'healthy',
-    service: 'soma-backend',
     timestamp: new Date().toISOString(),
-    uptime: process.uptime(),
-    environment: process.env.NODE_ENV ?? 'development',
   })
 );
 
@@ -184,10 +182,18 @@ app.use(errorHandler);
 // ── Start server ──────────────────────────────────────────────────────────────
 
 function start(): void {
+  const validEnvs = new Set(['development', 'test', 'production']);
+  const rawNodeEnv = process.env.NODE_ENV?.trim();
+  const isStrictProd = !rawNodeEnv || rawNodeEnv === 'production' || !validEnvs.has(rawNodeEnv);
+
   try {
     validateConfig();
   } catch (err: any) {
-    logger.warn(`[config] ${err.message} — starting anyway in non-production mode`);
+    if (isStrictProd) {
+      logger.error(`[config] Fatal configuration error (failing closed): ${err.message}`);
+      process.exit(1);
+    }
+    logger.warn(`[config] ${err.message} (starting anyway in ${rawNodeEnv} mode)`);
   }
 
   const server = app.listen(PORT, () => {

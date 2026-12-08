@@ -201,7 +201,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
   useEffect(() => {
     if (!initialMaterial || initialMaterial.fullContent?.trim()) return;
     let active = true;
-    void hydrateMaterialContent(initialMaterial).then((hydrated) => {
+    void hydrateMaterialContent(initialMaterial, undefined, user.id).then((hydrated) => {
       if (!active || !hydrated.fullContent?.trim()) return;
       setMaterials((prev) => {
         if (prev.some((m) => m.name === hydrated.name && m.content === hydrated.fullContent)) {
@@ -225,7 +225,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
     return () => {
       active = false;
     };
-  }, [initialMaterial]);
+  }, [initialMaterial, user.id]);
 
   const userEmailNormalized = (user.email || '').trim().toLowerCase();
   const isUnlimitedUser = Boolean(
@@ -358,7 +358,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
             onFileUploaded(fileRecord);
           }
 
-          await saveBrowserMaterial(fileRecord, file);
+          await saveBrowserMaterial(fileRecord, file, user.id);
         } catch (err) {
           const reason = humanizeError(err, 'file_upload');
           errors.push(`${file.name}: ${reason}`);

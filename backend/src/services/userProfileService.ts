@@ -1,8 +1,63 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import sharp from 'sharp';
 import { config } from '@/config';
 import { cacheService } from '@/infrastructure/cache';
 import { DatabaseError } from '@/middleware/errorHandler';
-import winston from 'winston';
+import { logger } from '@/shared/utils/logger';
+
+function detectImageMagicType(buffer: Buffer): 'image/png' | 'image/jpeg' | 'image/webp' | null {
+  if (!buffer || buffer.length < 12) return null;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  // JPEG: FF D8 FF
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  // WEBP: RIFF....WEBP
+  if (
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+  return null;
+}
+
+/**
+ * Validate uploaded avatar bytes by magic bytes (never trusting client MIME type)
+ * and re-encode via sharp to strip EXIF metadata and neutralize polyglot payloads.
+ */
+export async function validateAndSanitizeAvatarBuffer(
+  fileBuffer: Buffer
+): Promise<{ buffer: Buffer; mimeType: string; ext: string }> {
+  const detected = detectImageMagicType(fileBuffer);
+  if (!detected) {
+    throw new Error('Avatar file magic bytes did not match PNG, JPEG, or WEBP');
+  }
+
+  const reencoded = await sharp(fileBuffer, { limitInputPixels: 25_000_000 })
+    .rotate()
+    .resize(256, 256, { fit: 'cover', withoutEnlargement: true })
+    .webp({ quality: 85 })
+    .toBuffer();
+
+  return {
+    buffer: reencoded,
+    mimeType: 'image/webp',
+    ext: 'webp',
+  };
+}
 
 export interface UserProfile {
   id: string;
@@ -112,20 +167,24 @@ export class UserProfileService {
     return data;
   }
 
-  static async uploadAvatar(userId: string, fileBuffer: Buffer, mimeType: string): Promise<string> {
+  static async uploadAvatar(userId: string, fileBuffer: Buffer, _mimeType: string): Promise<string> {
     const supabase = createSupabaseAdmin();
+    const sanitized = await validateAndSanitizeAvatarBuffer(fileBuffer);
 
-    const ext = mimeType.split('/')[1] || 'jpg';
-    const storagePath = `${userId}/avatar-${Date.now()}.${ext}`;
+    const storagePath = `${userId}/avatar-${Date.now()}.${sanitized.ext}`;
 
     const { error: uploadError } = await supabase.storage
       .from('avatars')
-      .upload(storagePath, fileBuffer, {
-        contentType: mimeType,
+      .upload(storagePath, sanitized.buffer, {
+        contentType: sanitized.mimeType,
         upsert: true
       });
 
     if (uploadError) {
+      logger.error('[UserProfileService] Avatar storage upload failed', {
+        userId,
+        error: uploadError.message,
+      });
       throw new DatabaseError(`Failed to upload avatar: ${uploadError.message}`);
     }
 

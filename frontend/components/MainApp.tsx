@@ -8,7 +8,7 @@ import ProfileSettingsModal from './ProfileSettingsModal';
 import DashboardLayout from './dashboard/DashboardLayout';
 import { DashboardView } from './dashboard/types';
 import { useAuth } from '../context/AuthContext';
-import { computeActiveStudyStreak } from '../utils/studyStreak';
+import { computeActiveStudyStreak, loadUploadedFiles } from '../utils/studyStreak';
 
 type AppState = 'setup' | 'exam' | 'results';
 
@@ -25,17 +25,27 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
   const [questions, setQuestions] = useState<Question[]>([]);
   const [examConfig, setExamConfig] = useState<ExamConfig | null>(null);
   const [currentResult, setCurrentResult] = useState<ExamResult | null>(null);
+  const historyStorageKey = user?.id ? `examHistory::${user.id}` : 'examHistory';
   const [examHistory, setExamHistory] = useState<ExamResult[]>(() => {
     try {
-      const savedHistory = localStorage.getItem('examHistory');
+      const savedHistory = localStorage.getItem(historyStorageKey);
       return savedHistory ? JSON.parse(savedHistory) : [];
-    } catch (error) {
-      console.error("Failed to load exam history from local storage", error);
+    } catch {
       return [];
     }
   });
   const [showProfileSettingsModal, setShowProfileSettingsModal] = useState(false);
   const [showInfoModal, setShowInfoModal] = useState(false);
+
+  // Reload account-scoped exam history whenever the authenticated subject changes
+  useEffect(() => {
+    try {
+      const savedHistory = localStorage.getItem(historyStorageKey);
+      setExamHistory(savedHistory ? JSON.parse(savedHistory) : []);
+    } catch {
+      setExamHistory([]);
+    }
+  }, [historyStorageKey]);
 
   const handleExamStart = useCallback((qs: Question[], config: ExamConfig) => {
     setQuestions(qs);
@@ -45,11 +55,11 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
 
   useEffect(() => {
     try {
-      localStorage.setItem('examHistory', JSON.stringify(examHistory));
-    } catch (error) {
-      console.error("Failed to save exam history to local storage", error);
+      localStorage.setItem(historyStorageKey, JSON.stringify(examHistory));
+    } catch {
+      // Ignore storage quota errors cleanly
     }
-  }, [examHistory]);
+  }, [examHistory, historyStorageKey]);
 
   const handleExamFinish = useCallback((result: ExamResult) => {
     const maxScore = result.evaluations.length * 10;
@@ -100,8 +110,8 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
   }, []);
 
   const activeStreak = useMemo(
-    () => computeActiveStudyStreak(examHistory),
-    [examHistory, showProfileSettingsModal]
+    () => computeActiveStudyStreak(examHistory, loadUploadedFiles(user?.id)),
+    [examHistory, showProfileSettingsModal, user?.id]
   );
 
   const handleNavigateToAnalytics = useCallback(() => {

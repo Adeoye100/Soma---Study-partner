@@ -5,14 +5,22 @@
 
 BEGIN;
 
+CREATE OR REPLACE FUNCTION public.update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+  NEW.updated_at = NOW();
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
 CREATE TABLE IF NOT EXISTS public.material_replicas (
   id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id             TEXT NOT NULL,
   file_name           TEXT NOT NULL,
   mime_type           TEXT NOT NULL,
-  original_file_size  BIGINT NOT NULL DEFAULT 0,
-  uncompressed_bytes  INTEGER NOT NULL DEFAULT 0,
-  compressed_bytes    INTEGER NOT NULL DEFAULT 0,
+  original_file_size  BIGINT NOT NULL DEFAULT 0 CHECK (original_file_size >= 0),
+  uncompressed_bytes  INTEGER NOT NULL DEFAULT 0 CHECK (uncompressed_bytes >= 0 AND uncompressed_bytes <= 5242880),
+  compressed_bytes    INTEGER NOT NULL DEFAULT 0 CHECK (compressed_bytes >= 0 AND compressed_bytes <= 5242880),
   encoding            TEXT NOT NULL DEFAULT 'gzip-base64',
   content_sha256      TEXT NOT NULL,
   preview             TEXT,

@@ -34,6 +34,7 @@
     "src/services/fileProcessingService.ts",
     "src/services/file-processing/parsers/XlsxParser.ts",
     "src/routes/automation.ts",
+    "src/**/*.test.ts",
     "**/*.backup"
   ]
 }

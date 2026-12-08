@@ -8,16 +8,30 @@ import { logger } from '@/shared/utils/logger';
 
 const router = Router();
 
+function requireUserId(req: AuthenticatedRequest, res: Response): string | null {
+  const userId = req.user?.id?.trim();
+  if (!userId) {
+    res.status(401).json({
+      error: 'Sign in required',
+      message: 'Please sign in to continue.'
+    });
+    return null;
+  }
+  return userId;
+}
+
 /**
  * @route   POST /api/material
  * @desc    Upload a new material
  * @access  Private
  */
 router.post('/', materialValidation.uploadMaterial, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const userId = requireUserId(req, res);
+  if (!userId) return;
+
   const { title, description, content, mimeType } = req.body;
 
   try {
-    const userId = req.user?.id || 'temp-user-id';
 
     const compressedContent = await encodeInlineCompressed(content);
     const materialData = {
@@ -69,12 +83,13 @@ router.post('/', materialValidation.uploadMaterial, asyncHandler(async (req: Aut
  * @access  Private
  */
 router.get('/', asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const userId = requireUserId(req, res);
+  if (!userId) return;
+
   const page = parseInt(req.query.page as string) || 1;
   const limit = parseInt(req.query.limit as string) || 10;
 
   try {
-    const userId = req.user?.id || 'temp-user-id';
-    
     const { data: materials, total } = await MaterialService.findByUserId(userId, page, limit);
 
     res.json({
@@ -113,18 +128,18 @@ router.get('/', asyncHandler(async (req: AuthenticatedRequest, res: Response) =>
  * @access  Private
  */
 router.get('/:id', asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const userId = requireUserId(req, res);
+  if (!userId) return;
+
   const { id } = req.params;
 
   try {
-    const userId = req.user?.id || 'temp-user-id';
-    
-    const materials = await MaterialService.findByUserId(userId);
-    const material = materials.data.find(m => m.id === id);
+    const material = await MaterialService.findByIdForUser(id!, userId);
     
     if (!material) {
       res.status(404).json({
         error: 'Material not found',
-        message: 'The requested material could not be found'
+        message: 'We could not find that study material.'
       });
       return;
     }
@@ -162,19 +177,28 @@ router.get('/:id', asyncHandler(async (req: AuthenticatedRequest, res: Response)
  * @access  Private
  */
 router.delete('/:id', asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const userId = requireUserId(req, res);
+  if (!userId) return;
+
   const { id } = req.params;
 
   if (!id) {
     res.status(400).json({
-      error: 'Bad request',
-      message: 'Material ID is required'
+      error: 'Missing material',
+      message: 'Please choose a study material to remove.'
     });
     return;
   }
 
   try {
-    // TODO: Get user ID from authenticated user and verify ownership
-    await MaterialService.delete(id);
+    const deleted = await MaterialService.deleteForUser(id, userId);
+    if (!deleted) {
+      res.status(404).json({
+        error: 'Material not found',
+        message: 'We could not find that study material.'
+      });
+      return;
+    }
 
     res.json({
       message: 'Material deleted successfully'
