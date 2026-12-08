@@ -58,29 +58,49 @@ app.use(
 
 // ── CORS ──────────────────────────────────────────────────────────────────────
 
-app.use(
-  cors({
-    origin(origin, callback) {
-      const allowed = [
-        'http://localhost:5173',
-        'http://localhost:3000',
-        'http://127.0.0.1:5173',
-        'http://127.0.0.1:3000',
-        process.env.FRONTEND_URL,
-      ].filter(Boolean) as string[];
-      if (!origin || allowed.includes(origin)) return callback(null, true);
-      logger.warn(`[CORS] Blocked origin: ${origin}`);
-      callback(new Error('Not allowed by CORS'));
-    },
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin'],
-    exposedHeaders: ['X-RateLimit-Limit', 'X-RateLimit-Remaining', 'X-RateLimit-Reset'],
-    maxAge: 600,
-    optionsSuccessStatus: 204,
-  })
-);
-app.options('*', cors());
+const normalizeOrigin = (value: string): string => value.trim().replace(/\/+$/, '');
+
+const buildAllowedOrigins = (): string[] => {
+  const configuredCorsOrigins = (process.env.CORS_ORIGIN || '')
+    .split(',')
+    .map(normalizeOrigin)
+    .filter(Boolean);
+
+  const frontendUrls = (process.env.FRONTEND_URL || '')
+    .split(',')
+    .map(normalizeOrigin)
+    .filter(Boolean);
+
+  return Array.from(
+    new Set([
+      'http://localhost:5173',
+      'http://localhost:3000',
+      'http://127.0.0.1:5173',
+      'http://127.0.0.1:3000',
+      ...frontendUrls,
+      ...configuredCorsOrigins,
+    ])
+  );
+};
+
+const corsOptions: cors.CorsOptions = {
+  origin(origin, callback) {
+    const allowed = buildAllowedOrigins();
+    const normalized = origin ? normalizeOrigin(origin) : '';
+    if (!origin || allowed.includes(normalized)) return callback(null, true);
+    logger.warn(`[CORS] Blocked origin: ${origin}`);
+    callback(new Error('Not allowed by CORS'));
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin'],
+  exposedHeaders: ['X-RateLimit-Limit', 'X-RateLimit-Remaining', 'X-RateLimit-Reset'],
+  maxAge: 600,
+  optionsSuccessStatus: 204,
+};
+
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
 // ── Global rate limit ─────────────────────────────────────────────────────────
 
