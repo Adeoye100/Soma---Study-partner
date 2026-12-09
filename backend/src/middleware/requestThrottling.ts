@@ -117,13 +117,16 @@ export class RequestThrottler {
     let requests: RequestRecord[] = [];
 
     if (this.redisClient?.isReady) {
-      // Use Redis for distributed throttling
-      const userKey = `throttle:${userId}`;
+      // Atomic Redis distributed throttling (safe under concurrent horizontal instances)
+      const userKey = `throttle:cnt:${userId}`;
       const contentKey = `content:${userId}:${contentHash}`;
-      
-      // Check for duplicate content within window
-      const existingContent = await this.redisClient.get(contentKey);
-      if (existingContent) {
+
+      // Atomically claim content hash for deduplication within window
+      const contentClaimed = await this.redisClient.set(contentKey, '1', {
+        PX: this.options.windowMs,
+        NX: true,
+      });
+      if (!contentClaimed) {
         const retryAfter = Math.ceil(this.options.windowMs / 1000);
         return {
           limit: this.options.maxRequests,
@@ -135,30 +138,25 @@ export class RequestThrottler {
         };
       }
 
-      // Get current request count for user
-      const userData = await this.redisClient.get(userKey);
-      if (userData) {
-        const parsed = JSON.parse(userData);
-        currentCount = parsed.count || 0;
-        resetTime = parsed.resetTime || (now + this.options.windowMs);
-        requests = parsed.requests || [];
+      // Atomically increment request count and set TTL on first hit
+      currentCount = await this.redisClient.incr(userKey);
+      if (currentCount === 1) {
+        await this.redisClient.pExpire(userKey, this.options.windowMs);
       }
+      const ttlMs = await this.redisClient.pTTL(userKey);
+      resetTime = now + (ttlMs > 0 ? ttlMs : this.options.windowMs);
 
-      // Check if limit exceeded
-      if (currentCount >= this.options.maxRequests) {
-        const retryAfter = Math.ceil((resetTime - now) / 1000);
-        
+      if (currentCount > this.options.maxRequests) {
+        const retryAfter = Math.max(1, Math.ceil((resetTime - now) / 1000));
         if (this.options.onThrottleTriggered) {
           this.options.onThrottleTriggered(req, retryAfter, 'rate_limit_exceeded');
         }
-        
         this.logger.warn(`Request throttling triggered for user ${userId}`, {
           count: currentCount,
           limit: this.options.maxRequests,
           reason: 'rate_limit_exceeded',
           retryAfter
         });
-        
         return {
           limit: this.options.maxRequests,
           remaining: 0,
@@ -168,32 +166,17 @@ export class RequestThrottler {
           reason: 'rate_limit_exceeded'
         };
       }
-
-      // Record this request
-      const newRequest: RequestRecord = {
-        userId,
-        contentHash,
-        timestamp: now,
-        content: content.substring(0, 100) // Store first 100 chars for debugging
+    } else if (process.env.REQUIRE_DISTRIBUTED_RATE_LIMIT === 'true') {
+      const retryAfter = Math.ceil(this.options.windowMs / 1000);
+      this.logger.error('Distributed request throttling required but Redis is not connected (failing closed)');
+      return {
+        limit: this.options.maxRequests,
+        remaining: 0,
+        reset: now + this.options.windowMs,
+        retryAfter,
+        blocked: true,
+        reason: 'distributed_throttle_unavailable'
       };
-
-      // Update user data
-      currentCount += 1;
-      requests.push(newRequest);
-      
-      // Clean old requests
-      requests = requests.filter(r => r.timestamp > windowStart);
-      
-      const userDataToStore = {
-        count: currentCount,
-        resetTime: resetTime,
-        requests: requests
-      };
-
-      // Store user data and content hash
-      await this.redisClient.setEx(userKey, Math.ceil(this.options.windowMs / 1000), JSON.stringify(userDataToStore));
-      await this.redisClient.setEx(contentKey, Math.ceil(this.options.windowMs / 1000), '1');
-      
     } else {
       // Use memory store for single-instance throttling
       const record = this.memoryStore.get(userId);

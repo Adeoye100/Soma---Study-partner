@@ -124,15 +124,77 @@ export function isClerkTokenCandidate(token: string): boolean {
   }
 }
 
+const PRIVATE_OR_METADATA_HOST_PATTERNS = [
+  /^localhost$/i,
+  /^127\./,
+  /^10\./,
+  /^192\.168\./,
+  /^169\.254\./,
+  /^172\.(1[6-9]|2\d|3[0-1])\./,
+  /^0\.0\.0\.0$/,
+  /^\[?::1\]?$/,
+  /^\[?f[cd][0-9a-f]{2}:/i,
+  /^\[?fe80:/i,
+];
+
+/**
+ * Guard against SSRF via misconfigured CLERK_JWKS_URL: require HTTPS and block loopback/private/metadata hosts.
+ */
+export function assertSafeClerkJwksUrl(rawUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new AuthenticationError('Invalid CLERK_JWKS_URL configuration');
+  }
+
+  if (parsed.protocol !== 'https:') {
+    throw new AuthenticationError('CLERK_JWKS_URL must use HTTPS');
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  if (PRIVATE_OR_METADATA_HOST_PATTERNS.some((pattern) => pattern.test(hostname))) {
+    throw new AuthenticationError('CLERK_JWKS_URL cannot target private or loopback addresses');
+  }
+
+  return parsed.toString();
+}
+
+export interface ClerkTrustPolicy {
+  configured: boolean;
+  expectedIssuer?: string;
+  expectedAudience?: string;
+  requireAudience: boolean;
+}
+
+export function resolveClerkTrustPolicy(): ClerkTrustPolicy {
+  const configured = isClerkConfigured();
+  const explicitIssuer = process.env.CLERK_ISSUER?.trim().replace(/\/+$/, '');
+  const publishableKey = process.env.PUBLIC_CLERK_PUBLISHABLE_KEY || process.env.CLERK_PUBLISHABLE_KEY;
+  const derivedHost = deriveClerkFrontendApiHost(publishableKey);
+  const expectedIssuer = explicitIssuer || (derivedHost ? `https://${derivedHost}` : undefined);
+  const expectedAudience = process.env.CLERK_AUDIENCE?.trim() || undefined;
+  const requireAudience = process.env.CLERK_REQUIRE_AUDIENCE === 'true';
+
+  return {
+    configured,
+    expectedIssuer,
+    expectedAudience,
+    requireAudience,
+  };
+}
+
 async function fetchJwksKeys(forceRefresh = false): Promise<JwkKey[]> {
   const publishableKey = process.env.PUBLIC_CLERK_PUBLISHABLE_KEY || process.env.CLERK_PUBLISHABLE_KEY;
   const frontendHost = deriveClerkFrontendApiHost(publishableKey);
 
-  const explicitJwksUrl = process.env.CLERK_JWKS_URL;
+  const explicitJwksUrl = process.env.CLERK_JWKS_URL?.trim();
   const secretKey = process.env.CLERK_SECRET_KEY;
 
-  const jwksUrl = explicitJwksUrl
-    || (frontendHost ? `https://${frontendHost}/.well-known/jwks.json` : 'https://api.clerk.com/v1/jwks');
+  const jwksUrl = assertSafeClerkJwksUrl(
+    explicitJwksUrl
+      || (frontendHost ? `https://${frontendHost}/.well-known/jwks.json` : 'https://api.clerk.com/v1/jwks')
+  );
 
   const cached = jwksCache.get(jwksUrl);
   if (!forceRefresh && cached && Date.now() - cached.fetchedAt < JWKS_CACHE_TTL_MS) {
@@ -224,13 +286,23 @@ async function resolveSigningKey(token: string): Promise<string | crypto.KeyObje
 export async function verifyClerkToken(token: string): Promise<ClerkVerifiedUser> {
   const signingKey = await resolveSigningKey(token);
 
-  const explicitIssuer = process.env.CLERK_ISSUER?.trim();
-  const publishableKey = process.env.PUBLIC_CLERK_PUBLISHABLE_KEY || process.env.CLERK_PUBLISHABLE_KEY;
-  const derivedHost = deriveClerkFrontendApiHost(publishableKey);
+  const isProd = process.env.NODE_ENV === 'production';
+  const trustPolicy = resolveClerkTrustPolicy();
   const expectedIssuer =
-    explicitIssuer ||
-    (process.env.NODE_ENV !== 'test' && derivedHost ? `https://${derivedHost}` : undefined);
-  const expectedAudience = process.env.CLERK_AUDIENCE?.trim() || undefined;
+    process.env.NODE_ENV === 'test'
+      ? process.env.CLERK_ISSUER?.trim().replace(/\/+$/, '') || undefined
+      : trustPolicy.expectedIssuer;
+  const expectedAudience = trustPolicy.expectedAudience;
+
+  // M-01: Fail closed in production if Clerk issuer cannot be enforced.
+  if (isProd && !expectedIssuer) {
+    logger.error('[ClerkAuthVerifier] Production token rejected: CLERK_ISSUER or PUBLIC_CLERK_PUBLISHABLE_KEY is required');
+    throw new AuthenticationError('Authentication trust policy is incomplete');
+  }
+  if (isProd && trustPolicy.requireAudience && !expectedAudience) {
+    logger.error('[ClerkAuthVerifier] Production token rejected: CLERK_AUDIENCE is required when CLERK_REQUIRE_AUDIENCE=true');
+    throw new AuthenticationError('Authentication audience policy is incomplete');
+  }
 
   const verifyOptions: jwt.VerifyOptions = {
     algorithms: ['RS256'],

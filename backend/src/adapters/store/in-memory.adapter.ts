@@ -51,8 +51,11 @@ export class InMemoryStoreAdapter implements SomaStore {
     return row;
   }
 
-  async getExam(id: string, _userId?: string): Promise<ExamRow | null> {
-    return this.exams.get(id) ?? null;
+  async getExam(id: string, userId: string): Promise<ExamRow | null> {
+    if (!userId) return null;
+    const row = this.exams.get(id);
+    if (!row || row.user_id !== userId) return null;
+    return row;
   }
 
   async getUserExams(userId: string, page: number, limit: number): Promise<Page<ExamRow>> {
@@ -63,21 +66,27 @@ export class InMemoryStoreAdapter implements SomaStore {
 
   async updateExamStatus(
     id: string,
+    userId: string,
     status: string,
     metadata?: Record<string, any>
   ): Promise<void> {
     const row = this.exams.get(id);
-    if (!row) return;
+    if (!row || row.user_id !== userId) return;
     this.exams.set(id, { ...row, status, ...(metadata ? { metadata } : {}), updated_at: now() });
   }
 
-  async deleteExam(id: string): Promise<void> {
+  async deleteExam(id: string, userId: string): Promise<void> {
+    const row = this.exams.get(id);
+    if (!row || row.user_id !== userId) return;
     this.exams.delete(id);
     for (const [qid, q] of this.questions) {
       if (q.exam_id === id) this.questions.delete(qid);
     }
     for (const [rid, r] of this.results) {
-      if (r.exam_id === id) this.results.delete(rid);
+      if (r.exam_id === id && r.user_id === userId) this.results.delete(rid);
+    }
+    for (const [sid, s] of this.sessions) {
+      if (s.exam_id === id && s.user_id === userId) this.sessions.delete(sid);
     }
   }
 
@@ -93,7 +102,10 @@ export class InMemoryStoreAdapter implements SomaStore {
     });
   }
 
-  async getQuestions(examId: string): Promise<QuestionRow[]> {
+  async getQuestions(examId: string, userId: string): Promise<QuestionRow[]> {
+    if (!userId) return [];
+    const exam = this.exams.get(examId);
+    if (!exam || exam.user_id !== userId) return [];
     return [...this.questions.values()]
       .filter(q => q.exam_id === examId)
       .sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0));
@@ -115,9 +127,11 @@ export class InMemoryStoreAdapter implements SomaStore {
     );
   }
 
-  async updateSession(id: string, updates: Partial<ExamSessionRow>): Promise<void> {
+  async updateSession(id: string, userId: string, updates: Partial<ExamSessionRow>): Promise<void> {
     const row = this.sessions.get(id);
-    if (row) this.sessions.set(id, { ...row, ...updates });
+    if (!row || row.user_id !== userId) return;
+    const { user_id: _ignoredOwner, ...safeUpdates } = updates;
+    this.sessions.set(id, { ...row, ...safeUpdates });
   }
 
   // ── Results ───────────────────────────────────────────────────────────────

@@ -102,8 +102,8 @@ export interface EvaluateQuestionInput {
 export interface EvaluateInput {
   examId: string;
   userId: string;
-  answers: Record<string, string>; // questionId → answer text
-  questions: EvaluateQuestionInput[];
+  answers: Record<string, string>; // questionId -> answer text
+  questions?: EvaluateQuestionInput[]; // accepted for legacy callers but ignored; server stored questions are authoritative
   timeTaken?: number;
 }
 
@@ -188,7 +188,7 @@ export class ExamOrchestrator {
     });
 
     // 2. Mark processing
-    await this.store.updateExamStatus(exam.id, 'processing');
+    await this.store.updateExamStatus(exam.id, input.userId, 'processing');
 
     // 3. AI generation — fail cleanly if it throws
     let generatedQuestions: AIQuestion[];
@@ -204,12 +204,12 @@ export class ExamOrchestrator {
         input.materials
       );
     } catch (err: any) {
-      await this.store.updateExamStatus(exam.id, 'failed', { error: err.message });
+      await this.store.updateExamStatus(exam.id, input.userId, 'failed', { error: err.message });
       throw err; // route will translate to 500
     }
 
     if (!generatedQuestions || generatedQuestions.length === 0) {
-      await this.store.updateExamStatus(exam.id, 'failed', {
+      await this.store.updateExamStatus(exam.id, input.userId, 'failed', {
         error: 'AI returned 0 questions',
       });
       throw new Error('No questions were generated. The material may be too short.');
@@ -244,12 +244,12 @@ export class ExamOrchestrator {
     try {
       savedQuestions = await this.store.insertQuestions(questionRows);
     } catch (err: any) {
-      await this.store.updateExamStatus(exam.id, 'failed', { error: err.message });
+      await this.store.updateExamStatus(exam.id, input.userId, 'failed', { error: err.message });
       throw err;
     }
 
     // 5. Mark completed
-    await this.store.updateExamStatus(exam.id, 'completed');
+    await this.store.updateExamStatus(exam.id, input.userId, 'completed');
 
     return {
       exam: {
@@ -278,36 +278,51 @@ export class ExamOrchestrator {
   // ── evaluate ───────────────────────────────────────────────────────────────
 
   async evaluate(input: EvaluateInput): Promise<EvaluateOutput> {
-    const storedQuestions = input.examId
-      ? await this.store.getQuestions(input.examId).catch(() => [])
-      : [];
-    const storedById = new Map(storedQuestions.map(sq => [sq.id, sq]));
+    if (!input.examId || !input.userId) {
+      throw Object.assign(new Error('Unauthorized: exam ownership context is required'), { status: 403 });
+    }
 
+    // N1 / H-01: Verify exam ownership at the seam before reading questions or persisting results.
+    const exam = await this.store.getExam(input.examId, input.userId);
+    if (!exam || exam.user_id !== input.userId) {
+      throw Object.assign(new Error('Unauthorized: exam not found or does not belong to this user'), {
+        status: 403,
+      });
+    }
+
+    // Authoritative server-stored questions and answer keys only; ignore any caller-supplied grading metadata.
+    const storedQuestions = await this.store.getQuestions(input.examId, input.userId);
+    if (storedQuestions.length === 0) {
+      throw Object.assign(new Error('Exam questions not found'), { status: 404 });
+    }
+
+    const sanitizedAnswers: Record<string, string> = {};
     const results = await Promise.all(
-      input.questions.map(async q => {
-        const userAnswer = input.answers[q.id] ?? '';
-        const storedQ = storedById.get(q.id);
-        const qType = (q.question_type ?? q.type ?? storedQ?.question_type ?? 'OBJECTIVE').toUpperCase();
-        const correctAnswer = (q.correct_answer ?? q.correctAnswer ?? storedQ?.correct_answer ?? '').trim();
-        const explanation = (storedQ?.explanation ?? '').trim();
-        const maxPoints = q.points ?? 10;
+      storedQuestions.map(async storedQ => {
+        const rawAnswer = input.answers?.[storedQ.id];
+        const userAnswer = typeof rawAnswer === 'string' ? rawAnswer.slice(0, 4000) : '';
+        sanitizedAnswers[storedQ.id] = userAnswer;
 
-        // Objective / True-False: direct comparison — no AI call when an answer key exists.
-        // If the answer key is missing (e.g., dev server restarted), fall through to AI evaluation
-        // rather than comparing against an empty string and returning a blank correction.
+        const qType = (storedQ.question_type ?? 'OBJECTIVE').toUpperCase();
+        const correctAnswer = (storedQ.correct_answer ?? '').trim();
+        const explanation = (storedQ.explanation ?? '').trim();
+        const maxPoints = typeof storedQ.points === 'number' && storedQ.points > 0 ? storedQ.points : 10;
+        const topic = storedQ.topic ?? 'General';
+
+        // Objective / True-False: direct comparison against stored answer key.
         if ((qType === 'OBJECTIVE' || qType === 'TRUE_FALSE') && correctAnswer.length > 0) {
           const isCorrect =
             userAnswer.trim().toLowerCase() === correctAnswer.toLowerCase();
           return {
-            questionId: q.id,
+            questionId: storedQ.id,
             isCorrect,
             score: isCorrect ? maxPoints : 0,
             userAnswer,
             correctAnswer,
             feedback: isCorrect
               ? (explanation ? `Correct! ${explanation}` : 'Correct!')
-              : `Incorrect. The correct answer is: ${correctAnswer}${explanation ? ` — ${explanation}` : ''}`,
-            topic: q.topic ?? storedQ?.topic ?? 'General',
+              : `Incorrect. The correct answer is: ${correctAnswer}${explanation ? ` - ${explanation}` : ''}`,
+            topic,
           };
         }
 
@@ -318,74 +333,75 @@ export class ExamOrchestrator {
 
           if (isBlank) {
             return {
-              questionId: q.id,
+              questionId: storedQ.id,
               isCorrect: false,
               score: 0,
               userAnswer: boundedAnswer,
               correctAnswer,
               feedback: correctAnswer
-                ? `Incorrect. The expected answer is: ${correctAnswer}${explanation ? ` — ${explanation}` : ''}`
+                ? `Incorrect. The expected answer is: ${correctAnswer}${explanation ? ` - ${explanation}` : ''}`
                 : 'No answer provided.',
-              topic: q.topic ?? storedQ?.topic ?? 'General',
+              topic,
             };
           }
 
           if (correctAnswer.length > 0 && isFillInGapExactMatch(boundedAnswer, correctAnswer)) {
             return {
-              questionId: q.id,
+              questionId: storedQ.id,
               isCorrect: true,
               score: maxPoints,
               userAnswer: boundedAnswer,
               correctAnswer,
               feedback: explanation ? `Correct! ${explanation}` : 'Correct!',
-              topic: q.topic ?? storedQ?.topic ?? 'General',
+              topic,
             };
           }
 
           if (detectPromptInjection(boundedAnswer)) {
             logger.warn('[ExamOrchestrator] Blocked prompt-injection attempt in fill-in-the-gap answer', {
               examId: input.examId,
-              questionId: q.id,
+              questionId: storedQ.id,
             });
             return {
-              questionId: q.id,
+              questionId: storedQ.id,
               isCorrect: false,
               score: 0,
               userAnswer: boundedAnswer,
               correctAnswer,
               feedback: correctAnswer
-                ? `Incorrect. The expected answer is: ${correctAnswer}${explanation ? ` — ${explanation}` : ''}`
+                ? `Incorrect. The expected answer is: ${correctAnswer}${explanation ? ` - ${explanation}` : ''}`
                 : 'Your answer did not match the expected term.',
-              topic: q.topic ?? storedQ?.topic ?? 'General',
+              topic,
             };
           }
         }
 
-        // Short-answer / Essay: AI evaluation
+        // Short-answer / Essay: AI evaluation using stored question and stored answer key only
         const evaluation = await this.evaluateAI(
           {
-            question_text: q.question_text ?? q.question ?? '',
-            options: q.options ?? [],
+            question_text: storedQ.question_text ?? '',
+            options: storedQ.options ?? [],
             correct_answer: correctAnswer,
-            topic: q.topic ?? 'General',
+            topic,
           },
           { answer: userAnswer }
         );
 
+        const clampedScore = Math.max(0, Math.min(maxPoints, Number.isFinite(evaluation.score) ? evaluation.score : 0));
         return {
-          questionId: q.id,
+          questionId: storedQ.id,
           isCorrect: evaluation.isCorrect,
-          score: evaluation.score,
+          score: clampedScore,
           userAnswer,
           correctAnswer,
           feedback: evaluation.feedback,
-          topic: evaluation.topic,
+          topic: evaluation.topic || topic,
         };
       })
     );
 
     const totalScore   = results.reduce((s, r) => s + r.score, 0);
-    const maxScore     = input.questions.reduce((s, q) => s + (q.points ?? 10), 0);
+    const maxScore     = storedQuestions.reduce((s, q) => s + (typeof q.points === 'number' && q.points > 0 ? q.points : 10), 0);
     const scorePercent = maxScore > 0 ? Math.round((totalScore / maxScore) * 100) : 0;
     const correctCount = results.filter(r => r.isCorrect).length;
 
@@ -398,15 +414,15 @@ export class ExamOrchestrator {
         status:          'completed',
         started_at:      new Date().toISOString(),
         submitted_at:    new Date().toISOString(),
-        total_questions: input.questions.length,
+        total_questions: storedQuestions.length,
         correct_answers: correctCount,
         score:           totalScore,
         score_percent:   scorePercent,
-        answers:         input.answers,
+        answers:         sanitizedAnswers,
       });
       sessionId = session.id;
     } catch (err: any) {
-      // Session save failing should not abort the response — log and continue
+      // Session save failing should not abort the response - log and continue
       logger.error('[ExamOrchestrator] Failed to save session', {
         examId: input.examId,
         error: err.message,
@@ -425,7 +441,7 @@ export class ExamOrchestrator {
           ? Math.round(input.timeTaken)
           : 0,
         correct_answers: correctCount,
-        total_questions: input.questions.length,
+        total_questions: storedQuestions.length,
         answers:         results,
       });
     } catch (err: any) {
@@ -435,8 +451,8 @@ export class ExamOrchestrator {
       });
     }
 
-    // Mark exam completed
-    await this.store.updateExamStatus(input.examId, 'completed');
+    // Mark exam completed under authenticated owner predicate
+    await this.store.updateExamStatus(input.examId, input.userId, 'completed');
 
     const grade =
       scorePercent >= 90 ? 'A'
@@ -451,7 +467,7 @@ export class ExamOrchestrator {
       maxScore,
       scorePercent,
       correctCount,
-      totalQuestions: input.questions.length,
+      totalQuestions: storedQuestions.length,
       grade,
       results,
     };
@@ -475,12 +491,13 @@ export class ExamOrchestrator {
   // ── submit (legacy answer-list path) ──────────────────────────────────────
 
   async submit(input: SubmitInput): Promise<SubmitOutput> {
-    // C1: fetch with userId so cache key is user-scoped (D4), then assert ownership
+    // C1 / N1: owner-scoped lookup at the store seam
     const exam = await this.store.getExam(input.examId, input.userId);
-    if (!exam) throw new Error('Exam not found');
-    if (exam.user_id !== input.userId) throw new Error('Unauthorized: exam does not belong to this user');
+    if (!exam || exam.user_id !== input.userId) {
+      throw Object.assign(new Error('Unauthorized: exam does not belong to this user'), { status: 403 });
+    }
 
-    const questions = await this.store.getQuestions(input.examId);
+    const questions = await this.store.getQuestions(input.examId, input.userId);
     const qMap = new Map(questions.map(q => [q.id, q]));
 
     let correctCount = 0;
@@ -508,7 +525,7 @@ export class ExamOrchestrator {
       timeTaken = Math.round(
         (Date.now() - new Date(activeSession.started_at).getTime()) / 1000
       );
-      await this.store.updateSession(activeSession.id, {
+      await this.store.updateSession(activeSession.id, input.userId, {
         status:       'completed',
         completed_at: new Date().toISOString(),
         time_taken:   timeTaken,
@@ -561,11 +578,11 @@ export class ExamOrchestrator {
    * Pass userId when the caller is authenticated so the cache key is
    * user-scoped and RLS-safe (D4 fix). Omit userId only for anonymous reads.
    */
-  async getExam(id: string, userId?: string) {
+  async getExam(id: string, userId: string) {
+    if (!userId) return null;
     const exam = await this.store.getExam(id, userId);
-    if (!exam) return null;
-    if (userId && exam.user_id !== userId) return null;
-    const questions = await this.store.getQuestions(id);
+    if (!exam || exam.user_id !== userId) return null;
+    const questions = await this.store.getQuestions(id, userId);
     return { exam, questions };
   }
 
@@ -584,13 +601,13 @@ export class ExamOrchestrator {
   }
 
   /**
-   * Delete an exam. C1: asserts ownership before deletion so routes
-   * cannot accidentally delete exams belonging to other users.
+   * Delete an exam. C1 / N1: enforces owner context through the store seam.
    */
   async deleteExam(id: string, userId: string): Promise<void> {
     const exam = await this.store.getExam(id, userId);
-    if (!exam) throw new Error('Exam not found');
-    if (exam.user_id !== userId) throw new Error('Unauthorized: exam does not belong to this user');
-    return this.store.deleteExam(id);
+    if (!exam || exam.user_id !== userId) {
+      throw Object.assign(new Error('Unauthorized: exam does not belong to this user'), { status: 403 });
+    }
+    return this.store.deleteExam(id, userId);
   }
 }

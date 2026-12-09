@@ -11,6 +11,7 @@ export interface FileValidationConfig {
   scanForMalware: boolean;
   malwareScanEndpoint?: string;
   useLocalClamAv?: boolean;
+  requireFullMalwareScan?: boolean;
 }
 
 export interface ValidationResult {
@@ -30,11 +31,39 @@ export interface ValidationResult {
   };
 }
 
+export type MalwareScanEngine = 'clamav' | 'cloud-endpoint' | 'signature-heuristics';
+
 export interface MalwareScanResult {
   scanned: boolean;
   clean: boolean;
+  scanEngine?: MalwareScanEngine;
   threats?: string[];
   error?: string;
+}
+
+export function assertSafeScannerEndpoint(rawUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error('Invalid MALWARE_SCAN_ENDPOINT URL');
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (host === '169.254.169.254' || host.startsWith('169.254.') || host === 'metadata.google.internal') {
+    throw new Error('MALWARE_SCAN_ENDPOINT cannot target cloud metadata hosts');
+  }
+
+  const isProd = process.env.NODE_ENV === 'production';
+  const allowInsecure = process.env.ALLOW_INSECURE_SCANNER_ENDPOINT === 'true';
+  if (parsed.protocol !== 'https:' && (isProd && !allowInsecure)) {
+    throw new Error('MALWARE_SCAN_ENDPOINT must use HTTPS in production');
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('MALWARE_SCAN_ENDPOINT must use HTTP or HTTPS');
+  }
+
+  return parsed.toString();
 }
 
 export interface UploadLogEntry {
@@ -234,13 +263,14 @@ export class FileSecurityValidator {
         return { valid: false, error };
       }
 
+      let scanResult: MalwareScanResult | undefined;
       if (this.config.scanForMalware) {
-        const scanResult = await this.scanBufferForMalware(buffer, originalName);
+        scanResult = await this.scanBufferForMalware(buffer, originalName);
         if (!scanResult.clean) {
           const error = {
             code: 'MALWARE_DETECTED',
             message: 'This file did not pass our safety check. Please upload a different file.',
-            details: { threats: scanResult.threats }
+            details: { threats: scanResult.threats, scanEngine: scanResult.scanEngine }
           };
           logEntry.result = 'rejected';
           logEntry.reason = 'MALWARE_DETECTED';
@@ -261,7 +291,8 @@ export class FileSecurityValidator {
           detectedMimeType,
           extension,
           size: buffer.length,
-          checksum
+          checksum,
+          scanResult
         }
       };
 
@@ -412,9 +443,9 @@ export class FileSecurityValidator {
     }
 
     if (threats.length > 0) {
-      return { scanned: true, clean: false, threats };
+      return { scanned: true, clean: false, scanEngine: 'signature-heuristics', threats };
     }
-    return { scanned: true, clean: true };
+    return { scanned: true, clean: true, scanEngine: 'signature-heuristics' };
   }
 
   private async scanForMalware(filePath: string, originalName?: string): Promise<MalwareScanResult> {
@@ -429,12 +460,22 @@ export class FileSecurityValidator {
         return await this.cloudMalwareScan(filePath);
       } catch (error) {
         this.logger.error('Malware scan failed', { error });
-        return { scanned: true, clean: false, threats: ['Malware scan service unavailable'] };
+        return { scanned: true, clean: false, scanEngine: 'cloud-endpoint', threats: ['Malware scan service unavailable'] };
       }
     }
 
     if (this.config.useLocalClamAv) {
       return this.localMalwareScan(filePath);
+    }
+
+    if (this.config.requireFullMalwareScan) {
+      this.logger.error('Full malware scan required (REQUIRE_FULL_MALWARE_SCAN=true) but no scanner is configured');
+      return {
+        scanned: false,
+        clean: false,
+        scanEngine: 'signature-heuristics',
+        threats: ['Full malware scanner required but not configured'],
+      };
     }
 
     return sigResult;
@@ -451,12 +492,22 @@ export class FileSecurityValidator {
         return await this.cloudBufferMalwareScan(buffer);
       } catch (error) {
         this.logger.error('Malware scan failed', { error });
-        return { scanned: true, clean: false, threats: ['Malware scan service unavailable'] };
+        return { scanned: true, clean: false, scanEngine: 'cloud-endpoint', threats: ['Malware scan service unavailable'] };
       }
     }
 
     if (this.config.useLocalClamAv) {
       return this.localBufferMalwareScan(buffer);
+    }
+
+    if (this.config.requireFullMalwareScan) {
+      this.logger.error('Full malware scan required (REQUIRE_FULL_MALWARE_SCAN=true) but no scanner is configured');
+      return {
+        scanned: false,
+        clean: false,
+        scanEngine: 'signature-heuristics',
+        threats: ['Full malware scanner required but not configured'],
+      };
     }
 
     return sigResult;
@@ -472,12 +523,12 @@ export class FileSecurityValidator {
         timeout: 30_000,
       });
       const infected = typeof stdout === 'string' && stdout.includes('FOUND');
-      return { scanned: true, clean: !infected, threats: infected ? [stdout.trim()] : undefined };
+      return { scanned: true, clean: !infected, scanEngine: 'clamav', threats: infected ? [stdout.trim()] : undefined };
     } catch (error: any) {
       // ClamAV exit code 1 explicitly indicates an infected file
       if (error?.code === 1 || error?.status === 1) {
         const output = String(error?.stdout || error?.message || 'Threat detected').trim();
-        return { scanned: true, clean: false, threats: [output] };
+        return { scanned: true, clean: false, scanEngine: 'clamav', threats: [output] };
       }
       // Fail closed on any scanner outage, missing binary, or timeout
       this.logger.error('Local ClamAV malware scan failed (failing closed)', {
@@ -487,6 +538,7 @@ export class FileSecurityValidator {
       return {
         scanned: true,
         clean: false,
+        scanEngine: 'clamav',
         threats: ['Malware scanner unavailable'],
         error: error?.message,
       };
@@ -515,6 +567,7 @@ export class FileSecurityValidator {
   }
 
   private async cloudMalwareScan(filePath: string): Promise<MalwareScanResult> {
+    const endpoint = assertSafeScannerEndpoint(this.config.malwareScanEndpoint || '');
     const FormData = require('form-data');
     const fsx = require('fs');
     const axios = require('axios');
@@ -522,7 +575,7 @@ export class FileSecurityValidator {
     const form = new FormData();
     form.append('file', fsx.createReadStream(filePath));
 
-    const response = await axios.post(this.config.malwareScanEndpoint, form, {
+    const response = await axios.post(endpoint, form, {
       headers: form.getHeaders(),
       timeout: 30000
     });
@@ -531,14 +584,16 @@ export class FileSecurityValidator {
     return {
       scanned: true,
       clean: isExplicitlyClean,
+      scanEngine: 'cloud-endpoint',
       threats: isExplicitlyClean ? undefined : (response.data?.threats || ['Malware scan did not confirm clean status'])
     };
   }
 
   private async cloudBufferMalwareScan(buffer: Buffer): Promise<MalwareScanResult> {
+    const endpoint = assertSafeScannerEndpoint(this.config.malwareScanEndpoint || '');
     const axios = require('axios');
 
-    const response = await axios.post(this.config.malwareScanEndpoint, buffer, {
+    const response = await axios.post(endpoint, buffer, {
       headers: { 'Content-Type': 'application/octet-stream' },
       timeout: 30000
     });
@@ -547,6 +602,7 @@ export class FileSecurityValidator {
     return {
       scanned: true,
       clean: isExplicitlyClean,
+      scanEngine: 'cloud-endpoint',
       threats: isExplicitlyClean ? undefined : (response.data?.threats || ['Malware scan did not confirm clean status'])
     };
   }
@@ -564,7 +620,7 @@ export class FileSecurityValidator {
 export function createFileValidationConfig(
   maxFileSize: number = 10 * 1024 * 1024,
   scanEnabled: boolean = true,
-  options?: { malwareScanEndpoint?: string; useLocalClamAv?: boolean }
+  options?: { malwareScanEndpoint?: string; useLocalClamAv?: boolean; requireFullMalwareScan?: boolean }
 ): FileValidationConfig {
   const allowedMimeTypes = new Map<string, string[]>();
   allowedMimeTypes.set('.pdf', ['application/pdf']);
@@ -584,6 +640,7 @@ export function createFileValidationConfig(
     scanForMalware: scanEnabled,
     malwareScanEndpoint: options?.malwareScanEndpoint || undefined,
     useLocalClamAv: options?.useLocalClamAv ?? false,
+    requireFullMalwareScan: options?.requireFullMalwareScan ?? false,
   };
 }
 

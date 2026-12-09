@@ -46,10 +46,11 @@ export class SupabaseStoreAdapter implements SomaStore {
     return row as ExamRow;
   }
 
-  async getExam(id: string, userId?: string): Promise<ExamRow | null> {
-    // D4 fix: include userId in cache key so a cache hit cannot serve one
-    // user's exam row to a different user (cross-user data leak bypass of RLS).
-    const cacheKey = userId ? `exam:${userId}:${id}:details` : `exam:${id}:details`;
+  async getExam(id: string, userId: string): Promise<ExamRow | null> {
+    if (!userId) return null;
+    // D4 fix: include userId in cache key and query predicate so a cache hit or query
+    // cannot serve one user's exam row to a different user.
+    const cacheKey = `exam:${userId}:${id}:details`;
     return cacheService.cacheResponse(
       cacheKey,
       async () => {
@@ -57,6 +58,7 @@ export class SupabaseStoreAdapter implements SomaStore {
           .from('exams')
           .select('*')
           .eq('id', id)
+          .eq('user_id', userId)
           .single();
 
         if (error && error.code !== 'PGRST116') {
@@ -91,28 +93,39 @@ export class SupabaseStoreAdapter implements SomaStore {
 
   async updateExamStatus(
     id: string,
+    userId: string,
     status: string,
     metadata?: Record<string, any>
   ): Promise<void> {
+    if (!userId) throw new DatabaseError('Owner userId is required to update exam status');
     const updates: Record<string, any> = { status, updated_at: new Date().toISOString() };
     if (metadata) updates.metadata = metadata;
 
     const { error } = await this.db
       .from('exams')
       .update(updates)
-      .eq('id', id);
+      .eq('id', id)
+      .eq('user_id', userId);
 
     if (error) throw new DatabaseError(`Failed to update exam status: ${error.message}`, { error });
     await cacheService.invalidateExamCache(id);
   }
 
-  async deleteExam(id: string): Promise<void> {
+  async deleteExam(id: string, userId: string): Promise<void> {
+    if (!userId) throw new DatabaseError('Owner userId is required to delete exam');
+    const ownedExam = await this.getExam(id, userId);
+    if (!ownedExam) return;
+
     // Delete child rows first (foreign-key constraints)
     await this.db.from('questions').delete().eq('exam_id', id);
-    await this.db.from('exam_results').delete().eq('exam_id', id);
-    await this.db.from('exam_attempts').delete().eq('exam_id', id);
+    await this.db.from('exam_results').delete().eq('exam_id', id).eq('user_id', userId);
+    await this.db.from('exam_attempts').delete().eq('exam_id', id).eq('user_id', userId);
 
-    const { error } = await this.db.from('exams').delete().eq('id', id);
+    const { error } = await this.db
+      .from('exams')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', userId);
     if (error) throw new DatabaseError(`Failed to delete exam: ${error.message}`, { error });
     await cacheService.invalidateExamCache(id);
   }
@@ -135,10 +148,13 @@ export class SupabaseStoreAdapter implements SomaStore {
     return (data ?? []) as QuestionRow[];
   }
 
-  async getQuestions(examId: string): Promise<QuestionRow[]> {
-    return cacheService.cacheExamData(
-      examId,
-      'questions',
+  async getQuestions(examId: string, userId: string): Promise<QuestionRow[]> {
+    if (!userId) return [];
+    const ownedExam = await this.getExam(examId, userId);
+    if (!ownedExam) return [];
+
+    return cacheService.cacheResponse(
+      `exam:${userId}:${examId}:questions`,
       async () => {
         const { data, error } = await this.db
           .from('questions')
@@ -181,11 +197,14 @@ export class SupabaseStoreAdapter implements SomaStore {
     return data as ExamSessionRow | null;
   }
 
-  async updateSession(id: string, updates: Partial<ExamSessionRow>): Promise<void> {
+  async updateSession(id: string, userId: string, updates: Partial<ExamSessionRow>): Promise<void> {
+    if (!userId) throw new DatabaseError('Owner userId is required to update session');
+    const { user_id: _ignoredOwner, ...safeUpdates } = updates;
     const { error } = await this.db
       .from('exam_sessions')
-      .update(updates)
-      .eq('id', id);
+      .update(safeUpdates)
+      .eq('id', id)
+      .eq('user_id', userId);
 
     if (error) throw new DatabaseError(`Failed to update session: ${error.message}`, { error });
   }

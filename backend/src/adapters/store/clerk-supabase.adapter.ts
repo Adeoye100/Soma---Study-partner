@@ -77,15 +77,17 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
     );
   }
 
-  async getExam(id: string, userId?: string): Promise<ExamRow | null> {
+  async getExam(id: string, userId: string): Promise<ExamRow | null> {
+    if (!userId) return null;
     return this.runWithFallback(
       'getExam',
       async () => {
-        let query = this.db.from('clerk_exams').select('*').eq('id', id);
-        if (userId) {
-          query = query.eq('user_id', userId);
-        }
-        const { data, error } = await query.single();
+        const { data, error } = await this.db
+          .from('clerk_exams')
+          .select('*')
+          .eq('id', id)
+          .eq('user_id', userId)
+          .single();
         if (error && error.code !== 'PGRST116') {
           throw new DatabaseError(`Failed to get Clerk exam: ${error.message}`, { error });
         }
@@ -116,9 +118,11 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
 
   async updateExamStatus(
     id: string,
+    userId: string,
     status: string,
     metadata?: Record<string, any>
   ): Promise<void> {
+    if (!userId) throw new DatabaseError('Owner userId is required to update Clerk exam status');
     await this.runWithFallback(
       'updateExamStatus',
       async () => {
@@ -128,28 +132,37 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
         const { error } = await this.db
           .from('clerk_exams')
           .update(updates)
-          .eq('id', id);
+          .eq('id', id)
+          .eq('user_id', userId);
 
         if (error) throw new DatabaseError(`Failed to update Clerk exam status: ${error.message}`, { error });
         await cacheService.invalidateExamCache(id);
       },
-      this.fallback ? () => this.fallback!.updateExamStatus(id, status, metadata) : undefined
+      this.fallback ? () => this.fallback!.updateExamStatus(id, userId, status, metadata) : undefined
     );
   }
 
-  async deleteExam(id: string): Promise<void> {
+  async deleteExam(id: string, userId: string): Promise<void> {
+    if (!userId) throw new DatabaseError('Owner userId is required to delete Clerk exam');
     await this.runWithFallback(
       'deleteExam',
       async () => {
-        await this.db.from('clerk_questions').delete().eq('exam_id', id);
-        await this.db.from('clerk_exam_results').delete().eq('exam_id', id);
-        await this.db.from('clerk_exam_sessions').delete().eq('exam_id', id);
+        const ownedExam = await this.getExam(id, userId);
+        if (!ownedExam) return;
 
-        const { error } = await this.db.from('clerk_exams').delete().eq('id', id);
+        await this.db.from('clerk_questions').delete().eq('exam_id', id).eq('user_id', userId);
+        await this.db.from('clerk_exam_results').delete().eq('exam_id', id).eq('user_id', userId);
+        await this.db.from('clerk_exam_sessions').delete().eq('exam_id', id).eq('user_id', userId);
+
+        const { error } = await this.db
+          .from('clerk_exams')
+          .delete()
+          .eq('id', id)
+          .eq('user_id', userId);
         if (error) throw new DatabaseError(`Failed to delete Clerk exam: ${error.message}`, { error });
         await cacheService.invalidateExamCache(id);
       },
-      this.fallback ? () => this.fallback!.deleteExam(id) : undefined
+      this.fallback ? () => this.fallback!.deleteExam(id, userId) : undefined
     );
   }
 
@@ -188,10 +201,14 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
     );
   }
 
-  async getQuestions(examId: string): Promise<QuestionRow[]> {
+  async getQuestions(examId: string, userId: string): Promise<QuestionRow[]> {
+    if (!userId) return [];
     return this.runWithFallback(
       'getQuestions',
       async () => {
+        const ownedExam = await this.getExam(examId, userId);
+        if (!ownedExam) return [];
+
         const { data, error } = await this.db
           .from('clerk_questions')
           .select('*')
@@ -199,9 +216,11 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
           .order('order_index', { ascending: true });
 
         if (error) throw new DatabaseError(`Failed to get Clerk questions: ${error.message}`, { error });
-        return (data ?? []) as QuestionRow[];
+        return ((data ?? []) as QuestionRow[]).filter(
+          (row) => !row.user_id || row.user_id === userId
+        );
       },
-      this.fallback ? () => this.fallback!.getQuestions(examId) : undefined
+      this.fallback ? () => this.fallback!.getQuestions(examId, userId) : undefined
     );
   }
 
@@ -244,18 +263,21 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
     );
   }
 
-  async updateSession(id: string, updates: Partial<ExamSessionRow>): Promise<void> {
+  async updateSession(id: string, userId: string, updates: Partial<ExamSessionRow>): Promise<void> {
+    if (!userId) throw new DatabaseError('Owner userId is required to update Clerk session');
     await this.runWithFallback(
       'updateSession',
       async () => {
+        const { user_id: _ignoredOwner, ...safeUpdates } = updates;
         const { error } = await this.db
           .from('clerk_exam_sessions')
-          .update({ ...updates, updated_at: new Date().toISOString() })
-          .eq('id', id);
+          .update({ ...safeUpdates, updated_at: new Date().toISOString() })
+          .eq('id', id)
+          .eq('user_id', userId);
 
         if (error) throw new DatabaseError(`Failed to update Clerk session: ${error.message}`, { error });
       },
-      this.fallback ? () => this.fallback!.updateSession(id, updates) : undefined
+      this.fallback ? () => this.fallback!.updateSession(id, userId, updates) : undefined
     );
   }
 

@@ -126,8 +126,8 @@ class PersistentClerkExamStore extends InMemoryStoreAdapter {
     return saved;
   }
 
-  override async deleteExam(id: string) {
-    await super.deleteExam(id);
+  override async deleteExam(id: string, userId: string) {
+    await super.deleteExam(id, userId);
     this.flush();
   }
 }
@@ -356,21 +356,36 @@ router.post(
     const token = requireToken(req, res);
     if (!token) return;
     const userId = req.user!.id;
-    const { examId, answers, questions, question, answer, options, correctAnswer, topic, timeTaken } = req.body;
+    const { examId, answers, question, answer, options, correctAnswer, topic, timeTaken } = req.body;
 
     try {
       const orchestrator = makeOrchestrator(token);
 
-      // Mode A: full exam evaluation
-      if (examId && answers && questions && Array.isArray(questions)) {
-        const output = await orchestrator.evaluate({ examId, userId, answers, questions, timeTaken });
+      // Mode A: full exam evaluation (owner-scoped; stored questions and answer keys are authoritative)
+      if (
+        typeof examId === 'string' &&
+        examId.trim().length > 0 &&
+        answers &&
+        typeof answers === 'object' &&
+        !Array.isArray(answers)
+      ) {
+        const output = await orchestrator.evaluate({
+          examId: examId.trim(),
+          userId,
+          answers,
+          timeTaken,
+        });
         return res.status(200).json({ success: true, ...output });
       }
 
-      // Mode B: single-question evaluation
-      if (question && answer !== undefined) {
+      // Mode B: stateless single-question practice evaluation (never persists exam results)
+      if (typeof question === 'string' && question.trim().length > 0 && typeof answer === 'string') {
         const evaluation = await orchestrator.evaluateSingle(
-          question, answer, options ?? [], correctAnswer ?? '', topic ?? 'General'
+          question.slice(0, 4000),
+          answer.slice(0, 4000),
+          Array.isArray(options) ? options.slice(0, 10).map(String) : [],
+          typeof correctAnswer === 'string' ? correctAnswer.slice(0, 1000) : '',
+          typeof topic === 'string' ? topic.slice(0, 200) : 'General'
         );
         return res.status(200).json({ evaluation });
       }
@@ -379,7 +394,6 @@ router.post(
         userId,
         hasExamId: Boolean(examId),
         hasAnswers: Boolean(answers),
-        hasQuestions: Array.isArray(questions),
         hasSingleQuestion: Boolean(question),
       });
       return res.status(400).json({
@@ -387,11 +401,17 @@ router.post(
         message: 'Some exam details were missing. Please reload the page and try submitting again.',
       });
     } catch (err: any) {
-      logger.error('[exam/evaluate]', { message: err?.message, stack: err?.stack });
+      logger.error('[exam/evaluate]', { message: err?.message, stack: err?.stack, userId });
       const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
+      const message =
+        status === 403
+          ? 'You do not have permission to grade this exam.'
+          : status === 404
+            ? 'We could not find that exam to grade. Please refresh and try again.'
+            : 'We could not grade your answers right now. Please try submitting again.';
       return res.status(status).json({
-        error: 'Could not grade answers',
-        message: 'We could not grade your answers right now. Please try submitting again.',
+        error: status === 403 ? 'Access denied' : 'Could not grade answers',
+        message,
       });
     }
   })

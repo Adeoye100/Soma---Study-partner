@@ -105,17 +105,18 @@ export interface SomaStore {
 
   createExam(data: Omit<ExamRow, 'id' | 'created_at' | 'updated_at'>): Promise<ExamRow>;
 
-  getExam(id: string, userId?: string): Promise<ExamRow | null>;
+  getExam(id: string, userId: string): Promise<ExamRow | null>;
 
   getUserExams(userId: string, page: number, limit: number): Promise<Page<ExamRow>>;
 
   updateExamStatus(
     id: string,
+    userId: string,
     status: string,
     metadata?: Record<string, any>
   ): Promise<void>;
 
-  deleteExam(id: string): Promise<void>;
+  deleteExam(id: string, userId: string): Promise<void>;
 
   // ── Questions ──────────────────────────────────────────────────────────────
 
@@ -123,7 +124,7 @@ export interface SomaStore {
     rows: Omit<QuestionRow, 'id' | 'created_at'>[]
   ): Promise<QuestionRow[]>;
 
-  getQuestions(examId: string): Promise<QuestionRow[]>;
+  getQuestions(examId: string, userId: string): Promise<QuestionRow[]>;
 
   // ── Exam sessions & results ────────────────────────────────────────────────
 
@@ -135,6 +136,7 @@ export interface SomaStore {
 
   updateSession(
     id: string,
+    userId: string,
     updates: Partial<ExamSessionRow>
   ): Promise<void>;
 

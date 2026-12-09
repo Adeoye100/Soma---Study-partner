@@ -22,7 +22,8 @@ dotenv.config();
 import { logger } from '@/shared/utils/logger';
 import { errorHandler } from '@/middleware/errorHandler';
 import { authMiddleware } from '@/middleware/auth';
-import { validateConfig } from '@/config';
+import { validateConfig, buildAllowedCorsOrigins, normalizeOrigin, getActiveMalwareScanEngine } from '@/config';
+import { globalRateLimitStore } from '@/middleware/distributedRateLimit';
 
 // ── Routes ────────────────────────────────────────────────────────────────────
 import examRouter        from '@/routes/exam';
@@ -58,34 +59,9 @@ app.use(
 
 // ── CORS ──────────────────────────────────────────────────────────────────────
 
-const normalizeOrigin = (value: string): string => value.trim().replace(/\/+$/, '');
-
-const buildAllowedOrigins = (): string[] => {
-  const configuredCorsOrigins = (process.env.CORS_ORIGIN || '')
-    .split(',')
-    .map(normalizeOrigin)
-    .filter(Boolean);
-
-  const frontendUrls = (process.env.FRONTEND_URL || '')
-    .split(',')
-    .map(normalizeOrigin)
-    .filter(Boolean);
-
-  return Array.from(
-    new Set([
-      'http://localhost:5173',
-      'http://localhost:3000',
-      'http://127.0.0.1:5173',
-      'http://127.0.0.1:3000',
-      ...frontendUrls,
-      ...configuredCorsOrigins,
-    ])
-  );
-};
-
 const corsOptions: cors.CorsOptions = {
   origin(origin, callback) {
-    const allowed = buildAllowedOrigins();
+    const allowed = buildAllowedCorsOrigins();
     const normalized = origin ? normalizeOrigin(origin) : '';
     if (!origin || allowed.includes(normalized)) return callback(null, true);
     logger.warn(`[CORS] Blocked origin: ${origin}`);
@@ -110,6 +86,7 @@ app.use(
     max: 100,
     standardHeaders: true,
     legacyHeaders: false,
+    store: globalRateLimitStore,
     skip: req => req.path === '/health' || req.path === '/api/health' || req.path === '/api/documents/health',
   })
 );
@@ -221,10 +198,26 @@ function start(): void {
     logger.info(`Environment: ${process.env.NODE_ENV ?? 'development'}`);
     logger.info('Mounted: /api/exam · /api/material · /api/result · /api/leaderboard · /api/user · /api/documents');
     logger.info('Health: GET /health · GET /api/health');
+
+    if (isStrictProd) {
+      const corsAllowlist = buildAllowedCorsOrigins();
+      const scanEngine = getActiveMalwareScanEngine();
+      const rateLimitPosture = globalRateLimitStore.getPosture();
+      if (corsAllowlist.length === 0) {
+        logger.warn('[security] Production CORS allowlist is empty. Set CORS_ORIGIN or FRONTEND_URL.');
+      }
+      if (scanEngine === 'signature-heuristics') {
+        logger.warn('[security] Upload scanning is running in signature-heuristics mode. Configure MALWARE_SCAN_ENDPOINT or STRICT_CLAMAV_SCAN=true for full antivirus scanning.');
+      }
+      if (!rateLimitPosture.redisEnabled) {
+        logger.warn('[security] Rate limiting is running in memory-single-instance mode (REDIS_ENABLED=false). Enable Redis before scaling beyond 1 instance.');
+      }
+    }
   });
 
   const shutdown = (signal: string) => {
-    logger.info(`${signal} received — closing server`);
+    logger.info(`${signal} received - closing server`);
+    void globalRateLimitStore.shutdown();
     server.close(() => { logger.info('Server closed'); process.exit(0); });
   };
 

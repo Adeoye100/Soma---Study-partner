@@ -3,6 +3,9 @@ import { asyncHandler } from '@/middleware/errorHandler';
 import { authMiddleware, AuthenticatedRequest } from '@/middleware/auth';
 import { dailyExamLimitService } from '@/services/dailyExamLimitService';
 import { getServiceStatus } from '@/services/geminiService';
+import { getActiveMalwareScanEngine } from '@/config';
+import { globalRateLimitStore } from '@/middleware/distributedRateLimit';
+import { resolveClerkTrustPolicy } from '@/services/clerkAuthVerifier';
 import { logger } from '@/shared/utils/logger';
 
 const router = Router();
@@ -49,6 +52,13 @@ router.get('/detailed', authMiddleware, asyncHandler(async (req: AuthenticatedRe
         ai: {
           configured: aiStatus.configured,
           keyCount: aiStatus.keyCount,
+        },
+        security: {
+          malwareScanEngine: getActiveMalwareScanEngine(),
+          requireFullMalwareScan: process.env.REQUIRE_FULL_MALWARE_SCAN === 'true',
+          rateLimit: globalRateLimitStore.getPosture(),
+          clerkIssuerConfigured: Boolean(resolveClerkTrustPolicy().expectedIssuer),
+          clerkAudienceConfigured: Boolean(resolveClerkTrustPolicy().expectedAudience),
         },
       },
     };

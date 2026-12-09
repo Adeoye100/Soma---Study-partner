@@ -173,4 +173,69 @@ describe('browserMaterialStore', () => {
     expect(deleteRes.localDeleted).toBe(true);
     expect(deleteRes.remoteDeleted).toBe(false);
   });
+
+  it('prevents legacy unscoped localStorage records from leaking across account A/B switching and logout (M-04)', async () => {
+    // Seed legacy pre-isolation unscoped storage key
+    localStorage.setItem(
+      'soma_uploaded_files',
+      JSON.stringify([
+        {
+          id: 'legacy-1',
+          name: 'Legacy_Unscoped_Notes.pdf',
+          size: 2048,
+          type: 'application/pdf',
+          uploadedAt: new Date().toISOString(),
+          contentSnippet: 'Legacy private content',
+          fullContent: 'Legacy private full text',
+        },
+      ])
+    );
+
+    // Account A saves its own material
+    await saveBrowserMaterial(
+      {
+        id: 'acct-a-doc',
+        name: 'AccountA_Notes.pdf',
+        size: 1024,
+        type: 'application/pdf',
+        uploadedAt: new Date().toISOString(),
+        contentSnippet: 'Account A preview',
+        fullContent: 'Account A secret text',
+      },
+      new Blob(['account A bytes']),
+      'acct_A'
+    );
+
+    const listA = await listBrowserMaterials('acct_A');
+    expect(listA.map((m) => m.id)).toEqual(['acct-a-doc']);
+
+    // Switch to Account B: neither legacy unscoped data nor Account A data is visible
+    clearAllSessionMaterials();
+    const listB = await listBrowserMaterials('acct_B');
+    expect(listB).toEqual([]);
+
+    // Account B saves its own material; Account A still cannot see it after switching back
+    await saveBrowserMaterial(
+      {
+        id: 'acct-b-doc',
+        name: 'AccountB_Notes.pdf',
+        size: 1024,
+        type: 'application/pdf',
+        uploadedAt: new Date().toISOString(),
+        contentSnippet: 'Account B preview',
+        fullContent: 'Account B secret text',
+      },
+      new Blob(['account B bytes']),
+      'acct_B'
+    );
+
+    clearAllSessionMaterials();
+    const listAAfterSwitch = await listBrowserMaterials('acct_A');
+    expect(listAAfterSwitch.map((m) => m.id)).toEqual(['acct-a-doc']);
+
+    // Logout cleanup wipes Account A without disturbing Account B
+    await clearBrowserMaterialsForAccount('acct_A');
+    expect(await listBrowserMaterials('acct_A')).toEqual([]);
+    expect((await listBrowserMaterials('acct_B')).map((m) => m.id)).toEqual(['acct-b-doc']);
+  });
 });

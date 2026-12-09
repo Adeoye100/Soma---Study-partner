@@ -401,4 +401,75 @@ describe('Exam Routes (Clerk RS256 Authentication)', () => {
 
     expect(adminOkRes.status).toBe(201);
   });
+
+  it('rejects foreign examId and ignores client-supplied answer keys on POST /api/exam/evaluate (H-01)', async () => {
+    const ownerToken = signClerkToken('user_eval_owner', 'owner@university.edu');
+    const attackerToken = signClerkToken('user_eval_attacker', 'attacker@university.edu');
+
+    const genRes = await request(app)
+      .post('/api/exam/generate')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        title: 'MySQL Engines Security Test',
+        topics: 'MySQL Storage Engines',
+        subject: 'Databases',
+        type: 'OBJECTIVE',
+        difficulty: 'medium',
+        numQuestions: 1,
+        timeLimit: 10,
+        materials: [
+          {
+            content: 'InnoDB is the default transactional storage engine in MySQL.',
+            mimeType: 'text/plain',
+            filename: 'mysql_notes.txt',
+          },
+        ],
+      });
+
+    expect(genRes.status).toBe(201);
+    const examId = genRes.body.exam.id;
+    const questionId = genRes.body.questions[0].id;
+
+    // 1. Foreign user cannot evaluate owner's exam even with forged questions payload
+    const foreignEval = await request(app)
+      .post('/api/exam/evaluate')
+      .set('Authorization', `Bearer ${attackerToken}`)
+      .send({
+        examId,
+        answers: { [questionId]: 'InnoDB' },
+        questions: [
+          {
+            id: questionId,
+            correct_answer: 'InnoDB',
+            points: 999,
+          },
+        ],
+      });
+    expect(foreignEval.status).toBe(403);
+
+    // 2. Owner cannot forge a perfect score by supplying a bogus correct_answer or inflated points
+    const forgedOwnerEval = await request(app)
+      .post('/api/exam/evaluate')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        examId,
+        answers: { [questionId]: 'MyISAM' },
+        questions: [
+          {
+            id: questionId,
+            correct_answer: 'MyISAM',
+            correctAnswer: 'MyISAM',
+            points: 999,
+          },
+        ],
+      });
+
+    expect(forgedOwnerEval.status).toBe(200);
+    expect(forgedOwnerEval.body.correctCount).toBe(0);
+    expect(forgedOwnerEval.body.score).toBe(0);
+    expect(forgedOwnerEval.body.maxScore).toBe(10);
+    expect(forgedOwnerEval.body.scorePercent).toBe(0);
+    expect(forgedOwnerEval.body.results[0].isCorrect).toBe(false);
+    expect(forgedOwnerEval.body.results[0].correctAnswer).toBe('InnoDB');
+  });
 });

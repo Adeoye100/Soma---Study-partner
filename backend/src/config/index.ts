@@ -246,6 +246,48 @@ export const config: Config = {
   },
 };
 
+export const normalizeOrigin = (value: string): string => value.trim().replace(/\/+$/, '');
+
+/**
+ * M-03: In production, only explicitly configured origins from CORS_ORIGIN / FRONTEND_URL
+ * are permitted (unless ALLOW_LOCALHOST_CORS=true is explicitly set). Localhost defaults
+ * are strictly limited to non-production environments.
+ */
+export const buildAllowedCorsOrigins = (
+  env: NodeJS.ProcessEnv = process.env
+): string[] => {
+  const configuredCorsOrigins = (env.CORS_ORIGIN || '')
+    .split(',')
+    .map(normalizeOrigin)
+    .filter(Boolean);
+
+  const frontendUrls = (env.FRONTEND_URL || '')
+    .split(',')
+    .map(normalizeOrigin)
+    .filter(Boolean);
+
+  const nodeEnv = (env.NODE_ENV || 'development').trim();
+  const includeLocalDefaults = nodeEnv !== 'production' || env.ALLOW_LOCALHOST_CORS === 'true';
+  const localDefaults = includeLocalDefaults
+    ? [
+        'http://localhost:5173',
+        'http://localhost:3000',
+        'http://127.0.0.1:5173',
+        'http://127.0.0.1:3000',
+      ]
+    : [];
+
+  return Array.from(new Set([...localDefaults, ...frontendUrls, ...configuredCorsOrigins]));
+};
+
+export const getActiveMalwareScanEngine = (
+  env: NodeJS.ProcessEnv = process.env
+): 'cloud-endpoint' | 'clamav' | 'signature-heuristics' => {
+  if ((env.MALWARE_SCAN_ENDPOINT || '').trim()) return 'cloud-endpoint';
+  if (env.STRICT_CLAMAV_SCAN === 'true') return 'clamav';
+  return 'signature-heuristics';
+};
+
 export const validateConfig = (): void => {
   const errors: string[] = [];
   
@@ -270,6 +312,36 @@ export const validateConfig = (): void => {
   if (!isSupabaseConfigured && !config.mockExternalApis && config.nodeEnv === 'production') {
     errors.push('Supabase URL and anon key are required');
   }
+
+  const scanEndpoint = (process.env.MALWARE_SCAN_ENDPOINT || config.fileUpload.malwareScanEndpoint || '').trim();
+  if (scanEndpoint) {
+    try {
+      const parsed = new URL(scanEndpoint);
+      const host = parsed.hostname.toLowerCase();
+      if (host === '169.254.169.254' || host.startsWith('169.254.') || host === 'metadata.google.internal') {
+        errors.push('MALWARE_SCAN_ENDPOINT cannot target cloud metadata addresses');
+      }
+      if (config.nodeEnv === 'production' && parsed.protocol !== 'https:' && process.env.ALLOW_INSECURE_SCANNER_ENDPOINT !== 'true') {
+        errors.push('MALWARE_SCAN_ENDPOINT must use HTTPS in production');
+      }
+    } catch {
+      errors.push('MALWARE_SCAN_ENDPOINT must be a valid URL');
+    }
+  }
+
+  if (process.env.REQUIRE_FULL_MALWARE_SCAN === 'true') {
+    const engine = getActiveMalwareScanEngine();
+    if (engine === 'signature-heuristics') {
+      errors.push('REQUIRE_FULL_MALWARE_SCAN=true requires MALWARE_SCAN_ENDPOINT or STRICT_CLAMAV_SCAN=true');
+    }
+  }
+
+  if (process.env.REQUIRE_DISTRIBUTED_RATE_LIMIT === 'true') {
+    const redisEnabled = process.env.REDIS_ENABLED?.toLowerCase() === 'true' || config.redisEnabled;
+    if (!redisEnabled || !(process.env.REDIS_URL || '').trim()) {
+      errors.push('REQUIRE_DISTRIBUTED_RATE_LIMIT=true requires REDIS_ENABLED=true and REDIS_URL');
+    }
+  }
   
   if (config.nodeEnv === 'production') {
     if (!config.supabaseServiceKey) {
@@ -278,6 +350,10 @@ export const validateConfig = (): void => {
     
     if (config.jwtSecret.length < 32) {
       errors.push('JWT secret must be at least 32 characters in production');
+    }
+
+    if (process.env.CLERK_REQUIRE_AUDIENCE === 'true' && !(process.env.CLERK_AUDIENCE || '').trim()) {
+      errors.push('CLERK_AUDIENCE is required when CLERK_REQUIRE_AUDIENCE=true');
     }
   }
   

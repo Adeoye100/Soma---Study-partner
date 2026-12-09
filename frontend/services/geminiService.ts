@@ -222,22 +222,12 @@ export const evaluateExam = async (
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  // Build the answers map: { questionId: userAnswer }
+  // Build the answers map: { questionId: userAnswer }.
+  // Server-stored questions and answer keys are authoritative; never send answer keys from the client.
   const answersMap: Record<string, string> = {};
-  const questionsPayload = questions.map((q, i) => {
+  questions.forEach((q, i) => {
     const qId = q.id || `q_${i}`;
     answersMap[qId] = userAnswers[i] || 'No answer provided.';
-    const hasOptions = Array.isArray(q.options) && q.options.length > 0;
-    const resolvedType = q.questionType || (hasOptions ? 'OBJECTIVE' : 'SHORT_ANSWER');
-    return {
-      id: qId,
-      question_text: q.question,
-      question_type: resolvedType,
-      options: q.options || [],
-      correct_answer: q.correctAnswer,
-      topic: q.topic || 'General',
-      points: 10
-    };
   });
 
   let response: Response;
@@ -248,7 +238,6 @@ export const evaluateExam = async (
       body: JSON.stringify({
         examId: questions[0]?.examId || 'local-eval',
         answers: answersMap,
-        questions: questionsPayload,
         ...(typeof timeTaken === 'number' && Number.isFinite(timeTaken) ? { timeTaken: Math.max(0, Math.round(timeTaken)) } : {})
       })
     });

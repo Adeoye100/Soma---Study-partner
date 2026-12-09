@@ -12,15 +12,22 @@ import userRouter from './user';
 import documentsFreeRouter from './documents-free';
 import { authMiddleware } from '@/middleware/auth';
 import { ExamResultService, MaterialService } from '@/services/supabaseService';
-import { FileSecurityValidator, createFileValidationConfig } from '@/services/file-processing/FileSecurityValidator';
+import {
+  FileSecurityValidator,
+  createFileValidationConfig,
+  assertSafeScannerEndpoint,
+} from '@/services/file-processing/FileSecurityValidator';
 import { FreeOcrService } from '@/services/file-processing/FreeOcrService';
-import { verifyClerkToken } from '@/services/clerkAuthVerifier';
+import { verifyClerkToken, assertSafeClerkJwksUrl } from '@/services/clerkAuthVerifier';
 import { DailyExamLimitService } from '@/services/dailyExamLimitService';
 import {
   MaterialReplicaService,
   decompressMaterialText,
 } from '@/services/materialReplicaService';
 import { LeaderboardService } from '@/services/leaderboardService';
+import { ClerkSupabaseStoreAdapter } from '@/adapters/store/clerk-supabase.adapter';
+import { DistributedRateLimitStore } from '@/middleware/distributedRateLimit';
+import { buildAllowedCorsOrigins } from '@/config';
 
 describe('Security & Architecture Hardening Verification', () => {
   let privateKey: string;
@@ -478,6 +485,170 @@ describe('Security & Architecture Hardening Verification', () => {
         .set('Authorization', `Bearer ${aliceToken}`);
       expect(aliceDelete.status).toBe(200);
       expect(aliceDelete.body.deleted).toBe(true);
+    });
+  });
+
+  describe('Production Security Review (H-02, H-03, H-04, M-01, M-03)', () => {
+    it('applies owner user_id predicates on ClerkSupabaseStoreAdapter mutations and question reads (H-02)', async () => {
+      const recordedFilters: Array<{ table: string; op: string; col: string; val: unknown }> = [];
+
+      const makeChain = (table: string, op: string, singleData: unknown = null) => {
+        const chain: any = {
+          eq(col: string, val: unknown) {
+            recordedFilters.push({ table, op, col, val });
+            return chain;
+          },
+          order() {
+            return Promise.resolve({ data: [], error: null });
+          },
+          single() {
+            return Promise.resolve({ data: singleData, error: null });
+          },
+          then(resolve: any) {
+            return Promise.resolve({ data: singleData, error: null }).then(resolve);
+          },
+        };
+        return chain;
+      };
+
+      const fakeDb: any = {
+        from: (table: string) => ({
+          select: () => makeChain(table, 'select', table === 'clerk_exams' ? { id: 'ex-1', user_id: 'owner_a' } : null),
+          update: () => makeChain(table, 'update'),
+          delete: () => makeChain(table, 'delete'),
+        }),
+      };
+
+      const adapter = new ClerkSupabaseStoreAdapter(fakeDb);
+      await adapter.updateExamStatus('ex-1', 'owner_a', 'completed');
+      await adapter.updateSession('sess-1', 'owner_a', { status: 'completed' });
+      await adapter.deleteExam('ex-1', 'owner_a');
+
+      expect(recordedFilters).toEqual(
+        expect.arrayContaining([
+          { table: 'clerk_exams', op: 'update', col: 'id', val: 'ex-1' },
+          { table: 'clerk_exams', op: 'update', col: 'user_id', val: 'owner_a' },
+          { table: 'clerk_exam_sessions', op: 'update', col: 'id', val: 'sess-1' },
+          { table: 'clerk_exam_sessions', op: 'update', col: 'user_id', val: 'owner_a' },
+          { table: 'clerk_exams', op: 'delete', col: 'id', val: 'ex-1' },
+          { table: 'clerk_exams', op: 'delete', col: 'user_id', val: 'owner_a' },
+        ])
+      );
+
+      // Foreign getQuestions returns [] when getExam returns null
+      const denyingDb: any = {
+        from: (table: string) => ({
+          select: () => makeChain(table, 'select', null),
+        }),
+      };
+      const denyingAdapter = new ClerkSupabaseStoreAdapter(denyingDb);
+      expect(await denyingAdapter.getQuestions('ex-1', 'attacker_b')).toEqual([]);
+    });
+
+    it('reports signature-heuristics mode explicitly, fails closed when full scan is required, and blocks SSRF scanner URLs (H-03)', async () => {
+      const heuristicValidator = new FileSecurityValidator(
+        createFileValidationConfig(10 * 1024 * 1024, true)
+      );
+      const cleanTxt = Buffer.from('Clean lecture notes on distributed systems.', 'utf8');
+      const res = await heuristicValidator.validateBuffer(cleanTxt, 'notes.txt', 'text/plain', 'u1');
+      expect(res.valid).toBe(true);
+      expect(res.metadata?.scanResult?.scanEngine).toBe('signature-heuristics');
+
+      const strictValidator = new FileSecurityValidator(
+        createFileValidationConfig(10 * 1024 * 1024, true, { requireFullMalwareScan: true })
+      );
+      const strictRes = await strictValidator.validateBuffer(cleanTxt, 'notes.txt', 'text/plain', 'u1');
+      expect(strictRes.valid).toBe(false);
+      expect(strictRes.error?.code).toBe('MALWARE_DETECTED');
+
+      expect(() => assertSafeScannerEndpoint('http://169.254.169.254/latest/meta-data')).toThrow(/metadata/i);
+      const prevEnv = process.env.NODE_ENV;
+      try {
+        process.env.NODE_ENV = 'production';
+        expect(() => assertSafeScannerEndpoint('http://scanner.internal/scan')).toThrow(/HTTPS/i);
+        expect(assertSafeScannerEndpoint('https://scanner.example.com/scan')).toBe('https://scanner.example.com/scan');
+      } finally {
+        process.env.NODE_ENV = prevEnv;
+      }
+    });
+
+    it('supports atomic Redis distributed rate limiting and fails closed when required without Redis (H-04)', async () => {
+      const counters = new Map<string, number>();
+      const fakeRedis: any = {
+        isReady: true,
+        isOpen: true,
+        incr: jest.fn(async (k: string) => {
+          const next = (counters.get(k) || 0) + 1;
+          counters.set(k, next);
+          return next;
+        }),
+        pExpire: jest.fn(async () => true),
+        pTTL: jest.fn(async () => 60_000),
+        decr: jest.fn(async () => 0),
+        del: jest.fn(async () => 1),
+        quit: jest.fn(async () => 'OK'),
+      };
+
+      const redisStore = new DistributedRateLimitStore({
+        prefix: 'test:rl:',
+        redisClient: fakeRedis,
+      });
+      redisStore.init({ windowMs: 60_000 } as any);
+
+      const hit1 = await redisStore.increment('ip-1');
+      const hit2 = await redisStore.increment('ip-1');
+      expect(hit1.totalHits).toBe(1);
+      expect(hit2.totalHits).toBe(2);
+      expect(fakeRedis.pExpire).toHaveBeenCalledTimes(1);
+      expect(redisStore.getPosture().mode).toBe('redis');
+
+      const strictDisconnectedStore = new DistributedRateLimitStore({
+        prefix: 'test:strict:',
+        requireDistributed: true,
+      });
+      await expect(strictDisconnectedStore.increment('ip-2')).rejects.toThrow(/Distributed rate-limit/i);
+    });
+
+    it('fails closed in production when Clerk issuer is missing and guards JWKS URLs against SSRF (M-01)', async () => {
+      expect(() => assertSafeClerkJwksUrl('http://clerk.example.com/.well-known/jwks.json')).toThrow(/HTTPS/i);
+      expect(() => assertSafeClerkJwksUrl('https://169.254.169.254/latest/meta-data')).toThrow(/private|loopback/i);
+      expect(() => assertSafeClerkJwksUrl('https://127.0.0.1/.well-known/jwks.json')).toThrow(/private|loopback/i);
+      expect(assertSafeClerkJwksUrl('https://api.clerk.com/v1/jwks')).toBe('https://api.clerk.com/v1/jwks');
+
+      const prevEnv = process.env.NODE_ENV;
+      const prevPk = process.env.PUBLIC_CLERK_PUBLISHABLE_KEY;
+      const prevPk2 = process.env.CLERK_PUBLISHABLE_KEY;
+      try {
+        process.env.NODE_ENV = 'production';
+        delete process.env.CLERK_ISSUER;
+        delete process.env.PUBLIC_CLERK_PUBLISHABLE_KEY;
+        delete process.env.CLERK_PUBLISHABLE_KEY;
+
+        const token = signToken({ sub: 'user_prod_missing_iss', email: 'u@example.com' });
+        await expect(verifyClerkToken(token)).rejects.toThrow(/trust policy/i);
+      } finally {
+        process.env.NODE_ENV = prevEnv;
+        if (prevPk !== undefined) process.env.PUBLIC_CLERK_PUBLISHABLE_KEY = prevPk;
+        if (prevPk2 !== undefined) process.env.CLERK_PUBLISHABLE_KEY = prevPk2;
+      }
+    });
+
+    it('strips localhost origins from CORS allowlist in production (M-03)', () => {
+      const prodOrigins = buildAllowedCorsOrigins({
+        NODE_ENV: 'production',
+        CORS_ORIGIN: 'https://soma.vercel.app/, https://app.soma.edu',
+      } as NodeJS.ProcessEnv);
+
+      expect(prodOrigins).toEqual(['https://soma.vercel.app', 'https://app.soma.edu']);
+      expect(prodOrigins).not.toContain('http://localhost:5173');
+      expect(prodOrigins).not.toContain('http://127.0.0.1:5173');
+
+      const devOrigins = buildAllowedCorsOrigins({
+        NODE_ENV: 'development',
+        FRONTEND_URL: 'http://localhost:5173',
+      } as NodeJS.ProcessEnv);
+      expect(devOrigins).toContain('http://localhost:5173');
+      expect(devOrigins).toContain('http://127.0.0.1:3000');
     });
   });
 });
