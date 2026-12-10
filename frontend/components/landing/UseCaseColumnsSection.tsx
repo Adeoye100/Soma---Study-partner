@@ -14,17 +14,17 @@ const COLUMNS: ColData[] = [
   {
     icon: CalendarDays,
     title: 'Weekly lecture review',
-    body: "Upload each week's slides after class and run a ten-minute foundation quiz to make sure you understood the main definitions before the next lecture builds on them.",
+    body: "Upload slides after class and run a 10-minute quiz while the material is fresh.",
   },
   {
     icon: BookMarked,
     title: 'Midterm and final prep',
-    body: 'Combine an entire semester of PDFs and markdown notes into one corpus. Run full-length, rigorous timed exams that mix multiple-choice recall with written problem solving.',
+    body: 'Combine notes from the semester into one timed exam with multiple-choice and written questions.',
   },
   {
     icon: Target,
-    title: 'Targeted weakness drills',
-    body: 'Short on time before a test? Check your Mastery Loop dashboard and generate a focused five-question drill covering only the topics you missed in previous sessions.',
+    title: 'Weakness drills',
+    body: 'Short on time? Check Analytics and quiz only the topics you missed before.',
   },
 ];
 

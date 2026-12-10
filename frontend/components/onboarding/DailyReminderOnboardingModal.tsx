@@ -20,10 +20,10 @@ interface DailyReminderOnboardingModalProps {
 }
 
 const TIME_PRESETS = [
-  { label: 'Early morning', time: '07:30', hint: 'Quiet start', icon: Sun },
-  { label: 'Midday reset', time: '13:00', hint: 'Lunch break', icon: Coffee },
-  { label: 'Evening wrap', time: '19:00', hint: 'After classes', icon: Sunset },
-  { label: 'Late night', time: '21:30', hint: 'Before sleep', icon: Moon },
+  { label: 'Early morning', time: '07:30', icon: Sun },
+  { label: 'Midday', time: '13:00', icon: Coffee },
+  { label: 'Evening', time: '19:00', icon: Sunset },
+  { label: 'Night', time: '21:30', icon: Moon },
 ] as const;
 
 const DAY_LABELS = [
@@ -165,7 +165,7 @@ const DailyReminderOnboardingModal: React.FC<DailyReminderOnboardingModalProps> 
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-card-foreground truncate">{preset.label}</p>
                       <p className="text-[11px] text-muted-foreground">
-                        {formatReminderTimeLabel(preset.time)} ({preset.hint})
+                        {formatReminderTimeLabel(preset.time)}
                       </p>
                     </div>
                   </button>

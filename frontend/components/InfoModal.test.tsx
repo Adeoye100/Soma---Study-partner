@@ -9,7 +9,7 @@ describe('InfoModal', () => {
 
     // Default view shows FAQ
     expect(screen.getByRole('heading', { level: 3, name: /Frequently Asked Questions/i })).toBeInTheDocument();
-    expect(screen.getByText(/What is Somma – Study Partner\?/i)).toBeInTheDocument();
+    expect(screen.getByText(/What is Somma\?/i)).toBeInTheDocument();
 
     // Switch to Terms & Conditions
     const termsButton = screen.getByRole('button', { name: /Terms & Conditions/i });

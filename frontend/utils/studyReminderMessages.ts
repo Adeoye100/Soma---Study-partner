@@ -9,8 +9,8 @@ export interface ReminderCopy {
 const REMINDER_MESSAGES: Record<ReminderTimeBucket, ReminderCopy[]> = {
   morning: [
     {
-      heading: 'Quiet morning check-in',
-      body: 'Before the day gets loud, ten quiet minutes with your notes can carry you further than a two-hour cram later.',
+      heading: 'Morning check-in',
+      body: 'Ten quiet minutes with your notes now beats a two-hour cram tonight.',
       ctaLabel: 'Start a quick exam',
     },
     {
@@ -19,59 +19,59 @@ const REMINDER_MESSAGES: Record<ReminderTimeBucket, ReminderCopy[]> = {
       ctaLabel: 'Practice now',
     },
     {
-      heading: 'A steady start beats a late rush',
-      body: 'You do not need a perfect study session today, only an honest one. Open your notes and try five questions.',
+      heading: 'A steady start',
+      body: 'Open your notes and try five honest questions before the day gets busy.',
       ctaLabel: 'Open Exam Studio',
     },
   ],
   afternoon: [
     {
-      heading: 'Midday reset',
-      body: 'If your focus has been drifting, a short timed exam is an easy way to pull your mind back to what matters.',
+      heading: 'Midday check-in',
+      body: 'If your focus is drifting, a short timed quiz pulls your mind back.',
       ctaLabel: 'Run a timed check',
     },
     {
       heading: 'Halfway through the day',
-      body: 'Your exam slot just opened. Test what you actually remember before you read another page of slides.',
+      body: 'Test what you remember before reading another page of slides.',
       ctaLabel: 'Test my recall',
     },
     {
       heading: 'Fifteen minutes for yourself',
-      body: 'One focused practice run beats staring at highlighted notes all afternoon. See what already sticks.',
+      body: 'One focused practice run beats rereading highlighted notes all afternoon.',
       ctaLabel: 'Start practicing',
     },
   ],
   evening: [
     {
       heading: 'You made it through the day',
-      body: 'Before you close your laptop, run one calm practice exam so what you read earlier stays with you overnight.',
+      body: 'Run one calm practice exam before closing your laptop so today\'s reading sticks.',
       ctaLabel: 'Start evening exam',
     },
     {
       heading: 'Evening recall check',
-      body: 'Even a ten-question check right now helps your memory hold onto today\'s material without feeling heavy.',
+      body: 'Ten quick questions now help you hold onto what you studied earlier.',
       ctaLabel: 'Try ten questions',
     },
     {
       heading: 'Wrap up on solid ground',
-      body: 'Seeing what you already know feels much better than worrying about exam week. Take a quick test and call it done.',
+      body: 'Seeing what you know feels better than worrying about exam week.',
       ctaLabel: 'Begin quick test',
     },
   ],
   night: [
     {
       heading: 'Late session check-in',
-      body: 'Keep it light tonight: run one focused quiz, look over the answers you missed, then get real sleep.',
+      body: 'Run one short quiz, review what you missed, then get real sleep.',
       ctaLabel: 'Take a short quiz',
     },
     {
       heading: 'One clean pass before bed',
-      body: 'Still up studying? Give yourself one calm practice run and put the books away. Rest is part of remembering.',
+      body: 'Give yourself one calm practice run and put the books away. Rest helps memory stick.',
       ctaLabel: 'Start short pass',
     },
     {
-      heading: 'Quiet hours for honest recall',
-      body: 'Run a brief test on a single chapter while everything is quiet, then let your mind rest on it.',
+      heading: 'Quiet hours for recall',
+      body: 'Try a brief test on one chapter while things are quiet, then call it a night.',
       ctaLabel: 'Open quick exam',
     },
   ],
@@ -128,7 +128,6 @@ export function getOnboardingIntroCopy(firstName?: string): { title: string; sub
     title: cleanName
       ? `Welcome in, ${cleanName}. When do you study best?`
       : 'Welcome in. When do you study best?',
-    subtitle:
-      'Pick a daily time you actually feel like testing yourself. We will send a short, quiet nudge right when that window opens, and you can change or turn it off anytime.',
+    subtitle: 'Pick a daily time to test yourself. Change or pause it anytime.',
   };
 }

@@ -7,17 +7,17 @@ interface InfoModalProps {
 }
 
 const FAQContent: React.FC = () => (
-  <div className="space-y-6">
+  <div className="space-y-5">
     <h3 className="text-xl font-bold text-foreground transition-colors duration-300">Frequently Asked Questions</h3>
 
     <div>
-      <h4 className="font-semibold text-foreground transition-colors duration-300">1. What is Somma – Study Partner?</h4>
-      <p className="mt-1 text-muted-foreground transition-colors duration-300">Somma is an AI-powered study companion built to enhance learning, revision, and academic productivity. It helps students organize study materials, generate practice quizzes and exams from notes, and track mastery through interactive assessments.</p>
+      <h4 className="font-semibold text-foreground transition-colors duration-300">1. What is Somma?</h4>
+      <p className="mt-1 text-muted-foreground transition-colors duration-300">Somma is a study app that turns your notes into timed practice exams, grades your answers with reference links, and tracks weak topics.</p>
     </div>
 
     <div>
-      <h4 className="font-semibold text-foreground transition-colors duration-300">2. Who developed Somma?</h4>
-      <p className="mt-1 text-muted-foreground transition-colors duration-300">Somma – Study Partner was created and developed by <strong className="font-semibold text-foreground">Adeoye Opeyemi</strong>, dedicated to building technology that promotes education and student learning.</p>
+      <h4 className="font-semibold text-foreground transition-colors duration-300">2. Who built Somma?</h4>
+      <p className="mt-1 text-muted-foreground transition-colors duration-300">Somma was built by <strong className="font-semibold text-foreground">Adeoye Opeyemi</strong>.</p>
       <div className="flex flex-wrap items-center gap-4 mt-2">
         <a href="mailto:adeoyeopeyemi951@gmail.com" className="flex items-center gap-2 text-sm text-primary hover:underline transition-colors duration-200">
           <Mail className="h-4 w-4" /> adeoyeopeyemi951@gmail.com
@@ -29,85 +29,60 @@ const FAQContent: React.FC = () => (
     </div>
 
     <div>
-      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">3. What is Somma used for?</h4>
-      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">Somma is designed for educational and academic study. It assists students in synthesizing course notes, testing understanding through generated questions, and preparing effectively for tests and examinations.</p>
+      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">3. Is my data private?</h4>
+      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">Yes. Your files and exam history stay private to your account. We do not sell your data, and you can delete your files or account anytime.</p>
     </div>
 
     <div>
-      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">4. Is my data safe on Somma?</h4>
-      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">Yes. Somma prioritizes user privacy and security. Your personal information, uploaded documents, and exam histories remain private to your account. We do not sell your data to third parties, and you can delete your uploaded documents or account at any time.</p>
+      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">4. How are exams built and graded?</h4>
+      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">Somma generates objective and written questions from your files, cross-checks key claims against external sources, and links verified references after you submit.</p>
     </div>
 
     <div>
-      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">5. How does Somma generate exams and evaluate answers?</h4>
-      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">Somma extracts concepts directly from your uploaded materials to create objective and written questions. For written questions, it references source-based rubrics to assess key concepts and offer constructive feedback.</p>
+      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">5. Can I share Somma or send feedback?</h4>
+      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">Yes. Share Somma with classmates, and send feedback or bug reports to <strong className="font-semibold text-slate-800 dark:text-slate-100">Adeoye Opeyemi</strong> via email or WhatsApp above.</p>
     </div>
 
     <div>
-      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">6. Can I share Somma with others?</h4>
-      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">Yes, you are welcome to share Somma with classmates and study partners to support collaborative learning and exam preparation.</p>
-    </div>
-
-    <div>
-      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">7. How can I contact support or provide feedback?</h4>
-      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">You can reach out to <strong className="font-semibold text-slate-800 dark:text-slate-100">Adeoye Opeyemi</strong> via email or WhatsApp for technical support, feature suggestions, or general inquiries.</p>
-    </div>
-
-    <div>
-      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">8. Is Somma free to use?</h4>
-      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">Somma offers core study and practice assessment features for students. Future updates may introduce additional capabilities to support more specialized study workflows.</p>
-    </div>
-
-    <div>
-      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">9. What makes Somma different?</h4>
-      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">Somma centers around your own study material, combining active retrieval practice, rubric-based feedback, and spaced revision tracking to help you retain concepts faster and prepare for exams with confidence.</p>
+      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">6. Is Somma free?</h4>
+      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">Core study and practice exam features are free during beta.</p>
     </div>
   </div>
 );
 
 const TermsContent: React.FC = () => (
-  <div className="space-y-6">
+  <div className="space-y-5">
     <h3 className="text-xl font-bold text-slate-800 dark:text-slate-100 transition-colors duration-300">Terms and Conditions</h3>
-    <p className="text-xs text-slate-500 dark:text-slate-400 transition-colors duration-300">Effective Date: October 28, 2025</p>
+    <p className="text-xs text-slate-500 dark:text-slate-400 transition-colors duration-300">Effective date: October 28, 2025</p>
 
     <div>
-      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">1. Introduction</h4>
-      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">Welcome to Somma – Study Partner (“Somma”, “we”, “our”, or “us”). By accessing or using this application, you agree to comply with and be bound by these Terms and Conditions. Somma is designed for educational and learning purposes.</p>
+      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">1. Use of Somma</h4>
+      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">By using Somma, you agree to these terms. Somma is built for personal study and exam practice.</p>
     </div>
 
     <div>
       <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">2. User Responsibilities</h4>
-      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">You agree to use Somma for personal learning and exam practice, provide accurate account information, and ensure you have the necessary rights to any materials you upload. Unauthorized access or abuse of the service may result in suspension.</p>
+      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">Upload only materials you have permission to study. Do not upload malicious files, abuse the service, or use Somma for academic dishonesty. Violating accounts may be suspended.</p>
     </div>
 
     <div>
-      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">3. Privacy and Data Protection</h4>
-      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">We treat your data with care. Uploaded study materials and practice exam records are used solely to provide and improve your study experience. We do not sell your personal data. You retain ownership of your study files and may delete them at any time.</p>
+      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">3. Privacy and Data</h4>
+      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">Uploaded notes and exam records are used only to run your study sessions. You own your files and can delete them anytime.</p>
     </div>
 
     <div>
-      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">4. Intellectual Property Rights</h4>
-      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">All application software, design, branding, and platform features of Somma are the intellectual property of <strong className="font-semibold text-slate-800 dark:text-slate-100">Adeoye Emmanuel Opeyemi</strong>. You may not copy, reverse-engineer, resell, or distribute platform assets without explicit written authorization.</p>
+      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">4. Intellectual Property</h4>
+      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">Somma software, design, and branding belong to <strong className="font-semibold text-slate-800 dark:text-slate-100">Adeoye Emmanuel Opeyemi</strong>. Do not copy, resell, or reverse-engineer the app without written permission.</p>
     </div>
 
     <div>
-      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">5. Limitation of Liability</h4>
-      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">Somma is provided on an "as is" and "as available" basis. While we strive for accuracy and continuous uptime, Somma is not liable for data loss, service interruptions, or reliance on AI-generated review suggestions.</p>
+      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">5. Liability</h4>
+      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">Somma is provided "as is". We work to keep it accurate and online, but we are not liable for data loss, downtime, or reliance on AI-generated feedback.</p>
     </div>
 
     <div>
-      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">6. Acceptable Use Policy</h4>
-      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">Users must not use Somma to upload malicious content, compromise system integrity, or engage in academic dishonesty. Accounts found violating these rules may be suspended or terminated immediately.</p>
-    </div>
-
-    <div>
-      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">7. Contact and Support</h4>
-      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">For inquiries, support, or feedback, please contact <strong className="font-semibold text-slate-800 dark:text-slate-100">Adeoye Opeyemi</strong> at adeoyeopeyemi951@gmail.com or via WhatsApp at +234 812 406 8599.</p>
-    </div>
-
-    <div>
-      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">8. Governing Law</h4>
-      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">These Terms shall be governed by and construed in accordance with the laws of the <strong className="font-semibold text-slate-800 dark:text-slate-100">Federal Republic of Nigeria</strong>.</p>
+      <h4 className="font-semibold text-slate-800 dark:text-slate-100 transition-colors duration-300">6. Contact and Governing Law</h4>
+      <p className="mt-1 text-slate-600 dark:text-slate-300 transition-colors duration-300">Contact <strong className="font-semibold text-slate-800 dark:text-slate-100">Adeoye Opeyemi</strong> at adeoyeopeyemi951@gmail.com or +234 812 406 8599. These terms follow the laws of the <strong className="font-semibold text-slate-800 dark:text-slate-100">Federal Republic of Nigeria</strong>.</p>
     </div>
   </div>
 );

@@ -32,68 +32,68 @@ interface Page1StudioProps {
 // Time-based welcome message pools fitting the exam / study context strictly from the user's list:
 const MORNING_MESSAGES: string[] = [
   "Good morning, {name}. Easy pace or full tilt?",
-  "Morning, {name}. What’s first up?",
-  "Morning, {name}. Let’s make it count.",
+  "Morning, {name}. What's first up?",
+  "Morning, {name}. Let's make it count.",
   "Quiet morning to think clearly, {name}.",
   "Bright and early. What are we tackling, {name}?",
-  "Before the day gets loud—what’s the plan, {name}?",
+  "Before the day gets loud, what's the plan, {name}?",
   "Fresh morning, blank slate, {name}.",
   "A clean start to the day, {name}.",
   "Good morning, {name}. One thing at a time.",
-  "Morning, {name}. What’s the main thing today?",
+  "Morning, {name}. What's the main thing today?",
   "Clear head, open canvas, {name}.",
-  "Starting fresh—where’s your head at, {name}?",
+  "Starting fresh. Where's your head at, {name}?",
   "Good morning, {name}. Ready to sketch things out?",
-  "Crisp start. What’s worth doing first, {name}?",
-  "First task of the day—what is it, {name}?",
-  "Let’s get the morning moving, {name}.",
+  "Crisp start. What's worth doing first, {name}?",
+  "First task of the day. What is it, {name}?",
+  "Let's get the morning moving, {name}.",
   "Back at it, {name}.",
   "Welcome back to the desk, {name}.",
-  "What’s the focus, {name}?",
-  "Let’s make some headway, {name}."
+  "What's the focus, {name}?",
+  "Let's make some headway, {name}."
 ];
 
 const AFTERNOON_MESSAGES: string[] = [
   "Good afternoon, {name}.",
-  "Midday check-in—what’s next, {name}?",
+  "Midday check-in. What's next, {name}?",
   "Keeping the momentum going, {name}.",
   "Afternoon, {name}. Ready for the next stretch?",
-  "Afternoon focus. Let’s narrow it down, {name}.",
-  "Second wind. What’s on the table, {name}?",
-  "Good afternoon, {name}. Let’s finish strong.",
-  "One good afternoon sprint—what’s the target, {name}?",
+  "Afternoon focus. Let's narrow it down, {name}.",
+  "Second wind. What's on the table, {name}?",
+  "Good afternoon, {name}. Let's finish strong.",
+  "One good afternoon sprint. What's the target, {name}?",
   "Good afternoon, {name}. Where are we at?",
-  "Steady pace. What’s in the queue, {name}?",
+  "Steady pace. What's in the queue, {name}?",
   "Mid-afternoon clarity starts here, {name}.",
-  "What’s the afternoon priority, {name}?",
-  "Good afternoon, {name}. Let’s clear a few things off.",
-  "Back from a breather? Let’s go, {name}.",
+  "What's the afternoon priority, {name}?",
+  "Good afternoon, {name}. Let's clear a few things off.",
+  "Back from a breather? Let's go, {name}.",
   "Picking up the pace, {name}?",
-  "Floor’s yours, {name}.",
-  "Let’s dig in, {name}.",
+  "Floor's yours, {name}.",
+  "Let's dig in, {name}.",
   "What are we untangling today, {name}?",
   "What needs a second pair of eyes, {name}?"
 ];
 
 const EVENING_NIGHT_MESSAGES: string[] = [
   "Good evening, {name}.",
-  "Quiet hours—best time to think, {name}.",
+  "Quiet hours. Best time to think, {name}.",
   "Evening, {name}. Winding down or just starting?",
   "Late-night clarity hits different, {name}.",
-  "The world’s quiet. What are we working on, {name}?",
+  "The world's quiet. What are we working on, {name}?",
   "Soft lighting, sharp focus, {name}.",
-  "Evening session—what’s the focus, {name}?",
+  "Evening session. What's the focus, {name}?",
   "Good evening, {name}. Slow and steady.",
   "One more pass before calling it a night, {name}?",
   "Late night, clear signal, {name}.",
   "Quiet desk, no distractions, {name}.",
   "Evening calm. Where should we look, {name}?",
-  "Still awake—let’s put it to good use, {name}.",
+  "Still awake? Let's put it to good use, {name}.",
   "Good evening, {name}. Take your time.",
-  "Still thinking about it? Let’s get it down, {name}.",
+  "Still thinking about it? Let's get it down, {name}.",
   "Midnight notebook is open, {name}.",
   "Ready for round two, {name}?",
-  "Think out loud—I’m listening, {name}.",
+  "Think out loud. I'm listening, {name}.",
   "Point me at the hard part, {name}."
 ];
 
@@ -522,7 +522,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
               data-gramm="false"
               data-gramm_editor="false"
               data-enable-grammarly="false"
-              placeholder="List specific topics (comma-separated), or leave blank to randomize questions from your attached materials..."
+              placeholder="Enter topics separated by commas, or leave blank to draw from your attached files..."
               className="studio-prompt-textarea w-full bg-transparent resize-none text-sm sm:text-base font-normal leading-relaxed text-foreground placeholder:text-muted-foreground placeholder:opacity-100 focus:outline-none py-1.5 min-h-[68px]"
             />
           </div>
@@ -585,7 +585,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                 <div className="flex items-start gap-1.5 text-[11px] text-text-3">
                   <Info className="size-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
-                    [INFO] Topic outline detected. Soma will generate conceptual exam questions scoped to these headings. Attach full notes for passage-specific questions.
+                    [INFO] Topic outline detected. Questions will cover these headings. Attach full notes for passage-based questions.
                   </span>
                 </div>
               )}

@@ -39,11 +39,10 @@ function SyllabusCard() {
         </div>
         <div>
           <h3 className="text-base font-heading font-bold text-text-1">
-            Grounded in your syllabus
+            Grounded and fact-checked
           </h3>
           <p className="mt-1 text-sm text-text-2 leading-relaxed">
-            Questions come straight from the documents you upload. When you review a missed
-            question, Somma shows you the exact excerpt from your notes that holds the answer.
+            Questions come from your files, cross-checked against external references you can open after submitting.
           </p>
         </div>
       </div>
@@ -113,9 +112,7 @@ function GradingCard() {
             Objective and written grading
           </h3>
           <p className="mt-1 text-sm text-text-2 leading-relaxed">
-            Multiple-choice questions grade instantly. Written responses are evaluated against
-            a rubric derived from your course material, with partial credit and specific
-            feedback on what to add.
+            Multiple-choice questions grade right away. Written answers receive partial credit and clear feedback on what to fix.
           </p>
         </div>
       </div>
@@ -166,11 +163,10 @@ function TimerCard() {
         </div>
         <div>
           <h3 className="text-base font-heading font-bold text-text-1">
-            Resilient exam timer
+            Live exam timer
           </h3>
           <p className="mt-1 text-sm text-text-2 leading-relaxed">
-            Practice under real time pressure. If your timer runs out, Somma automatically
-            submits and grades the answers you have recorded so far.
+            Practice at exam pace. When time runs out, Somma submits and grades your completed answers.
           </p>
         </div>
       </div>
@@ -218,9 +214,7 @@ function MasteryCard() {
             Topic mastery tracking
           </h3>
           <p className="mt-1 text-sm text-text-2 leading-relaxed">
-            Somma tracks your accuracy across sessions and ranks every topic in your syllabus
-            as Weak, Developing, or Mastered, so you spend your time on the chapters that
-            need work.
+            Track accuracy across attempts and see which topics are weak, developing, or mastered.
           </p>
         </div>
       </div>
@@ -269,7 +263,7 @@ export const BentoFeatureGrid: React.FC = () => {
             Built for how exams actually work.
           </h2>
           <p className="mt-3 text-base text-text-2 leading-relaxed">
-            Every feature maps directly to a step in the study-to-exam loop.
+            Four focused tools for turning study notes into exam readiness.
           </p>
         </div>
 

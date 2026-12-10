@@ -88,7 +88,7 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
     setUploadedFiles(updated);
     void deleteBrowserMaterial(file.id, file.replicaId, undefined, userId).then((res) => {
       if (file.replicaId && !res.remoteDeleted) {
-        setDeleteNotice('Removed from this browser, but we could not confirm deletion of the synced server copy. Try again when online.');
+        setDeleteNotice('Removed locally. The cloud backup could not be deleted right now.');
       }
     });
   };
@@ -144,7 +144,7 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2 text-xs font-mono text-text-3 uppercase tracking-wider">
             <Clock className="size-3.5 text-text-1" />
-            <span>Temporal Archive</span>
+            <span>Archive</span>
           </div>
           <h2
             className="text-2xl sm:text-3xl font-medium tracking-tight text-text-1 font-serif"

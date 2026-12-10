@@ -107,7 +107,7 @@ const VaultCard: React.FC<VaultCardProps> = ({
             {isPinned ? (sourceTitle ? `Source: ${sourceTitle}` : 'Pinned Question') : `Difficulty: ${difficulty}`}
           </span>
           <span className="text-text-2 group-hover:text-text-1 transition-colors text-right shrink-0">
-            {isFlipped ? 'Click to show prompt' : 'Click to reveal answer'}
+            {isFlipped ? 'Show question' : 'Show answer'}
           </span>
         </div>
       </button>
@@ -178,7 +178,7 @@ export const Page4Library: React.FC<Page4LibraryProps> = ({ userId }) => {
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2 text-xs font-mono text-text-3 uppercase tracking-wider">
             <Layers className="size-3.5 text-text-1" />
-            <span>Curated Knowledge Vault</span>
+            <span>Knowledge Vault</span>
           </div>
           <h2
             className="text-2xl sm:text-3xl font-medium tracking-tight text-text-1 font-serif"

@@ -68,11 +68,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onScrollToDemo }) => {
             <p
               data-hero-sub
               className="text-base sm:text-lg text-text-2 leading-relaxed"
-              style={{ maxWidth: '540px', opacity: 0, transform: 'translateY(14px)' }}
+              style={{ maxWidth: '500px', opacity: 0, transform: 'translateY(14px)' }}
             >
-              Upload your lecture PDFs, slide photos, or markdown notes. Somma extracts the
-              core topics, builds timed multiple-choice and written tests, grades your
-              answers against your source material, and shows you what to study next.
+              Upload PDFs, note photos, Word docs, or Markdown. Somma builds timed practice
+              exams from your files, fact-checks answers with reference links, and tracks weak topics.
             </p>
 
             {/* CTAs */}

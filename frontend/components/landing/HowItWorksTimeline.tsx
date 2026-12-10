@@ -7,26 +7,26 @@ const STEPS = [
   {
     number: 1,
     icon: Upload,
-    title: 'Drop in your course files.',
-    body: 'Upload PDFs, photos of handwritten notes or whiteboard slides, plain text, or markdown files. Somma parses the text, runs OCR on images, and organizes everything into a structured topic outline.',
+    title: 'Upload your files.',
+    body: 'Add PDFs, Word docs, text, Markdown, or note photos up to 50 MB. Somma reads text and scanned pages with OCR.',
   },
   {
     number: 2,
     icon: Settings,
-    title: 'Configure your practice exam.',
-    body: 'Pick the topics you want to cover, choose a difficulty level (Foundation, Standard, or Rigorous), set the mix of multiple-choice and written questions, and set your timer.',
+    title: 'Set up your exam.',
+    body: 'Choose your topics, difficulty, question format, and time limit.',
   },
   {
     number: 3,
     icon: Timer,
-    title: 'Sit the timed session.',
-    body: 'Work through your questions with a live countdown timer. Your draft answers sync in real time, so if your connection drops or you accidentally close the tab, your session picks up right where you left it.',
+    title: 'Take the timed test.',
+    body: 'Answer questions against a live countdown timer without distractions.',
   },
   {
     number: 4,
     icon: CheckSquare,
-    title: 'Review mistakes and follow your study plan.',
-    body: 'See your score immediately. Walk through every question with explanations tied directly to excerpts from your notes, and get a prioritized revision list based on the topics that gave you trouble.',
+    title: 'Review answers and links.',
+    body: 'See your score right away with clear explanations, verified reference links, and weak topics to revise next.',
   },
 ];
 
