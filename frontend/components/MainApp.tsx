@@ -1,5 +1,6 @@
-import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { User } from '@supabase/supabase-js';
+import { Bell, X } from 'lucide-react';
 import ExamScreen from './ExamScreen';
 import InfoModal from './InfoModal';
 import ResultsScreen from './ResultsScreen';
@@ -9,6 +10,18 @@ import DashboardLayout from './dashboard/DashboardLayout';
 import { DashboardView } from './dashboard/types';
 import { useAuth } from '../context/AuthContext';
 import { computeActiveStudyStreak, loadUploadedFiles } from '../utils/studyStreak';
+import DailyReminderOnboardingModal from './onboarding/DailyReminderOnboardingModal';
+import {
+  StudyReminderPreferences,
+  fetchStudyReminder,
+  getDefaultTimezone,
+  isStudyReminderDueNow,
+  markReminderDismissedToday,
+  readCachedStudyReminder,
+  saveStudyReminder,
+} from '../services/studyReminders';
+import { getDailyReminderMessage } from '../utils/studyReminderMessages';
+import { getAuthToken } from '../services/authToken';
 
 type AppState = 'setup' | 'exam' | 'results';
 
@@ -36,6 +49,126 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
   });
   const [showProfileSettingsModal, setShowProfileSettingsModal] = useState(false);
   const [showInfoModal, setShowInfoModal] = useState(false);
+  const [reminderPrefs, setReminderPrefs] = useState<StudyReminderPreferences | null>(() =>
+    user?.id ? readCachedStudyReminder(user.id) : null
+  );
+  const [showReminderOnboarding, setShowReminderOnboarding] = useState(false);
+  const [isEditingReminder, setIsEditingReminder] = useState(false);
+  const [showReminderBanner, setShowReminderBanner] = useState(false);
+  const browserNotifiedDayRef = useRef<string | null>(null);
+
+  const userFirstName = useMemo(() => {
+    const meta = (user?.user_metadata || {}) as Record<string, unknown>;
+    const raw = (typeof meta.full_name === 'string' && meta.full_name) ||
+      (typeof meta.name === 'string' && meta.name) ||
+      (typeof meta.first_name === 'string' && meta.first_name) ||
+      '';
+    return raw.trim().split(/\s+/)[0] || undefined;
+  }, [user]);
+
+  // Load persisted daily reminder preferences after login and trigger onboarding if incomplete
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+
+    const loadPreferences = async () => {
+      const token = await getAuthToken().catch(() => null);
+      const loaded = await fetchStudyReminder(user.id, token);
+      if (cancelled) return;
+      setReminderPrefs(loaded);
+      if (!loaded || !loaded.onboardingCompleted) {
+        setIsEditingReminder(false);
+        setShowReminderOnboarding(true);
+      } else {
+        setShowReminderOnboarding(false);
+      }
+    };
+
+    void loadPreferences();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+
+  // Check once per minute if the user's scheduled daily reminder window is open
+  useEffect(() => {
+    if (!user?.id || !reminderPrefs) {
+      setShowReminderBanner(false);
+      return;
+    }
+
+    const evaluateReminder = () => {
+      const now = new Date();
+      const due = isStudyReminderDueNow(reminderPrefs, user.id, now);
+      setShowReminderBanner(due);
+
+      if (due && typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+        const todayKey = now.toISOString().slice(0, 10);
+        if (browserNotifiedDayRef.current !== todayKey) {
+          browserNotifiedDayRef.current = todayKey;
+          const copy = getDailyReminderMessage(reminderPrefs.reminderTime, userFirstName, now);
+          try {
+            new Notification(copy.heading, { body: copy.body });
+          } catch {
+            // Ignore restricted browser notification contexts
+          }
+        }
+      }
+    };
+
+    evaluateReminder();
+    const interval = window.setInterval(evaluateReminder, 60_000);
+    return () => window.clearInterval(interval);
+  }, [reminderPrefs, user?.id, userFirstName]);
+
+  const handleSaveStudyReminder = useCallback(async (prefs: StudyReminderPreferences) => {
+    if (!user?.id) return;
+    const token = await getAuthToken().catch(() => null);
+    const saved = await saveStudyReminder(user.id, prefs, token);
+    setReminderPrefs(saved);
+    setShowReminderOnboarding(false);
+    setIsEditingReminder(false);
+  }, [user?.id]);
+
+  const handleSkipStudyReminder = useCallback(async () => {
+    if (!user?.id) {
+      setShowReminderOnboarding(false);
+      return;
+    }
+    if (!isEditingReminder) {
+      const token = await getAuthToken().catch(() => null);
+      const skipped = await saveStudyReminder(
+        user.id,
+        {
+          enabled: false,
+          reminderTime: reminderPrefs?.reminderTime || '19:00',
+          timezone: reminderPrefs?.timezone || getDefaultTimezone(),
+          daysOfWeek: reminderPrefs?.daysOfWeek || [0, 1, 2, 3, 4, 5, 6],
+          emailEnabled: false,
+          onboardingCompleted: true,
+        },
+        token
+      );
+      setReminderPrefs(skipped);
+    }
+    setShowReminderOnboarding(false);
+    setIsEditingReminder(false);
+  }, [isEditingReminder, reminderPrefs, user?.id]);
+
+  const handleDismissReminderBanner = useCallback(() => {
+    if (user?.id) {
+      markReminderDismissedToday(user.id);
+    }
+    setShowReminderBanner(false);
+  }, [user?.id]);
+
+  const activeReminderCopy = useMemo(
+    () =>
+      reminderPrefs
+        ? getDailyReminderMessage(reminderPrefs.reminderTime, userFirstName)
+        : null,
+    [reminderPrefs, userFirstName]
+  );
 
   // Reload account-scoped exam history whenever the authenticated subject changes
   useEffect(() => {
@@ -138,6 +271,15 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
 
   return (
     <>
+      {showReminderOnboarding && (
+        <DailyReminderOnboardingModal
+          firstName={userFirstName}
+          initialPreferences={reminderPrefs}
+          isEditing={isEditingReminder}
+          onSave={handleSaveStudyReminder}
+          onSkip={handleSkipStudyReminder}
+        />
+      )}
       {showInfoModal && <InfoModal onClose={() => setShowInfoModal(false)} />}
       {showProfileSettingsModal && (
         <ProfileSettingsModal
@@ -161,6 +303,57 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
         onOpenProfileSettings={handleOpenProfileSettings}
         onOpenInfoModal={() => setShowInfoModal(true)}
       />
+      {showReminderBanner && activeReminderCopy && !showReminderOnboarding && (
+        <div
+          role="status"
+          data-testid="daily-reminder-banner"
+          className="fixed bottom-4 right-4 z-40 max-w-sm rounded-2xl border border-border bg-card/95 backdrop-blur-md p-4 shadow-xl text-card-foreground"
+        >
+          <div className="flex items-start gap-3">
+            <div className="mt-0.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <Bell className="h-4 w-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-sm font-semibold text-card-foreground">{activeReminderCopy.heading}</p>
+                <button
+                  type="button"
+                  onClick={handleDismissReminderBanner}
+                  aria-label="Dismiss daily reminder"
+                  className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
+                {activeReminderCopy.body}
+              </p>
+              <div className="mt-3 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDashboardView('studio');
+                    handleDismissReminderBanner();
+                  }}
+                  className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:opacity-90 transition-opacity"
+                >
+                  {activeReminderCopy.ctaLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEditingReminder(true);
+                    setShowReminderOnboarding(true);
+                  }}
+                  className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  Change time
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 };

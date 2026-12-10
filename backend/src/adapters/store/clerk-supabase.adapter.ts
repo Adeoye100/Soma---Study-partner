@@ -20,6 +20,9 @@ import { logger } from '@/shared/utils/logger';
  * across container restarts and horizontal scaling without UUID cast errors.
  */
 export class ClerkSupabaseStoreAdapter implements SomaStore {
+  // Fallback cache for question metadata if migration 009 has not added clerk_questions.metadata yet
+  private readonly questionMetadataCache = new Map<string, Record<string, any>>();
+
   constructor(
     private readonly db: SupabaseClient,
     private readonly fallback?: SomaStore
@@ -173,7 +176,7 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
       'insertQuestions',
       async () => {
         const now = new Date().toISOString();
-        const payload = rows.map((q, index) => ({
+        const payloadWithMetadata = rows.map((q, index) => ({
           exam_id: q.exam_id,
           user_id: (q as any).user_id ?? null,
           question_text: q.question_text,
@@ -186,16 +189,38 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
           subject: (q as any).subject ?? null,
           order_index: typeof q.order_index === 'number' ? q.order_index : index,
           points: typeof q.points === 'number' ? q.points : 10,
+          metadata: q.metadata ?? {},
           created_at: now,
         }));
 
-        const { data, error } = await this.db
+        let { data, error } = await this.db
           .from('clerk_questions')
-          .insert(payload)
+          .insert(payloadWithMetadata)
           .select('*');
 
+        if (error && /metadata/i.test(error.message || '')) {
+          logger.warn('[ClerkSupabaseStoreAdapter] clerk_questions.metadata column missing; retrying insert without metadata until migration 009 is applied');
+          const payloadWithoutMetadata = payloadWithMetadata.map(({ metadata: _m, ...rest }) => rest);
+          const retryRes = await this.db
+            .from('clerk_questions')
+            .insert(payloadWithoutMetadata)
+            .select('*');
+          data = retryRes.data;
+          error = retryRes.error;
+        }
+
         if (error) throw new DatabaseError(`Failed to insert Clerk questions: ${error.message}`, { error });
-        return (data ?? []) as QuestionRow[];
+        const inserted = (data ?? []) as QuestionRow[];
+        inserted.forEach((savedRow, idx) => {
+          const meta = rows[idx]?.metadata;
+          if (meta && savedRow.id) {
+            this.questionMetadataCache.set(savedRow.id, meta);
+            if (!savedRow.metadata) {
+              savedRow.metadata = meta;
+            }
+          }
+        });
+        return inserted;
       },
       this.fallback ? () => this.fallback!.insertQuestions(rows) : undefined
     );
@@ -216,9 +241,14 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
           .order('order_index', { ascending: true });
 
         if (error) throw new DatabaseError(`Failed to get Clerk questions: ${error.message}`, { error });
-        return ((data ?? []) as QuestionRow[]).filter(
-          (row) => !row.user_id || row.user_id === userId
-        );
+        return ((data ?? []) as QuestionRow[])
+          .filter((row) => !row.user_id || row.user_id === userId)
+          .map((row) => {
+            if (!row.metadata && row.id && this.questionMetadataCache.has(row.id)) {
+              return { ...row, metadata: this.questionMetadataCache.get(row.id) };
+            }
+            return row;
+          });
       },
       this.fallback ? () => this.fallback!.getQuestions(examId, userId) : undefined
     );

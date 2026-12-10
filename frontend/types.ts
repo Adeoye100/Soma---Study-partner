@@ -51,12 +51,20 @@ export interface Question {
 
 export type UserAnswer = string;
 
+export interface AnswerReference {
+  title: string;
+  url: string;
+  source: string;
+  snippet?: string;
+}
+
 export interface Evaluation {
   score: number;
   feedback: string;
   isCorrect: boolean;
   topic: string;
   correctAnswer?: string;
+  references?: AnswerReference[];
 }
 
 export interface ExamResult {

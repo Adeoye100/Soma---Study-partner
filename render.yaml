@@ -47,5 +47,9 @@ services:
         sync: false
       - key: GEMINI_OCR_KEYS
         sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: BRAVE_SEARCH_API_KEY
+        sync: false
       - key: UNLIMITED_EXAM_EMAILS
         value: adeoyeopeyemi951@gmail.com,adeptswe@gmail.com

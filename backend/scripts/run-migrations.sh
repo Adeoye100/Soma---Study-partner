@@ -25,6 +25,7 @@ fi
 MIGRATIONS=(
   "007_create_material_replicas.sql"
   "008_clerk_exams_quotas_and_pins.sql"
+  "009_study_reminders_and_references.sql"
 )
 
 for file in "${MIGRATIONS[@]}"; do

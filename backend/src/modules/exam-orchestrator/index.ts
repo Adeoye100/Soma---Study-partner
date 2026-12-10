@@ -29,6 +29,7 @@ import {
 } from '@/seams/soma-store';
 import { detectPromptInjection, isFillInGapExactMatch } from '@/services/geminiService';
 import { logger } from '@/shared/utils/logger';
+import { GroundedReference, sanitizeReferences } from '@/seams/search-grounding';
 
 // ── Re-exported from geminiService shape ──────────────────────────────────────
 
@@ -57,6 +58,7 @@ export interface AIQuestion {
   subject?: string;
   order_index?: number;
   points?: number;
+  references?: GroundedReference[];
 }
 
 export interface AIEvaluationResult {
@@ -123,6 +125,7 @@ export interface EvaluateOutput {
     correctAnswer: string;
     feedback: string;
     topic: string;
+    references?: GroundedReference[];
   }>;
 }
 
@@ -237,6 +240,7 @@ export class ExamOrchestrator {
       metadata: {
         topic: q.topic ?? 'General',
         subject: q.subject ?? input.subject ?? 'General',
+        references: sanitizeReferences(q.references, 3),
       },
     }));
 
@@ -308,6 +312,7 @@ export class ExamOrchestrator {
         const explanation = (storedQ.explanation ?? '').trim();
         const maxPoints = typeof storedQ.points === 'number' && storedQ.points > 0 ? storedQ.points : 10;
         const topic = storedQ.topic ?? 'General';
+        const references = sanitizeReferences((storedQ.metadata as any)?.references, 3);
 
         // Objective / True-False: direct comparison against stored answer key.
         if ((qType === 'OBJECTIVE' || qType === 'TRUE_FALSE') && correctAnswer.length > 0) {
@@ -323,6 +328,7 @@ export class ExamOrchestrator {
               ? (explanation ? `Correct! ${explanation}` : 'Correct!')
               : `Incorrect. The correct answer is: ${correctAnswer}${explanation ? ` - ${explanation}` : ''}`,
             topic,
+            references,
           };
         }
 
@@ -342,6 +348,7 @@ export class ExamOrchestrator {
                 ? `Incorrect. The expected answer is: ${correctAnswer}${explanation ? ` - ${explanation}` : ''}`
                 : 'No answer provided.',
               topic,
+              references,
             };
           }
 
@@ -354,6 +361,7 @@ export class ExamOrchestrator {
               correctAnswer,
               feedback: explanation ? `Correct! ${explanation}` : 'Correct!',
               topic,
+              references,
             };
           }
 
@@ -372,6 +380,7 @@ export class ExamOrchestrator {
                 ? `Incorrect. The expected answer is: ${correctAnswer}${explanation ? ` - ${explanation}` : ''}`
                 : 'Your answer did not match the expected term.',
               topic,
+              references,
             };
           }
         }
@@ -396,6 +405,7 @@ export class ExamOrchestrator {
           correctAnswer,
           feedback: evaluation.feedback,
           topic: evaluation.topic || topic,
+          references,
         };
       })
     );

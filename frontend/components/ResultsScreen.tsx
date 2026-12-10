@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { ExamResult } from '../types';
-import { CheckCircle2, XCircle, Download, RotateCw } from 'lucide-react';
+import { CheckCircle2, XCircle, Download, RotateCw, ExternalLink, BookOpen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import ShaderBackground from './ShaderBackground';
 import QuestionPinButton from './QuestionPinButton';
@@ -59,14 +59,21 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({ result, onRestart }) => {
 <style>
 body{margin:0;background:#09090b;color:#f4f4f5;font:15px/1.6 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-size:30px}h2{margin:32px 0 12px;font-size:20px}
-.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.stat,.question{border:1px solid #27272a;background:#121215;padding:16px}.stat strong{display:block;font-size:28px;margin-top:4px}.label{color:#a1a1aa;font-size:12px;text-transform:uppercase;letter-spacing:.08em}.question{margin-top:12px}.answer{margin-top:12px;color:#a1a1aa}.feedback{margin-top:12px;padding:12px;background:#18181b;border:1px solid #27272a;color:#a1a1aa}.feedback strong,.answer strong{color:#f4f4f5}
+.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.stat,.question{border:1px solid #27272a;background:#121215;padding:16px;border-radius:10px}.question-correct{border-color:rgba(16,185,129,.45);border-left:4px solid #10b981}.question-wrong{border-color:rgba(239,68,68,.45);border-left:4px solid #ef4444}.stat strong{display:block;font-size:28px;margin-top:4px}.label{color:#a1a1aa;font-size:12px;text-transform:uppercase;letter-spacing:.08em}.question{margin-top:12px}.answer{margin-top:12px;color:#d4d4d8}.feedback{margin-top:12px;padding:12px;background:#18181b;border:1px solid #27272a;color:#d4d4d8;border-radius:8px}.refs{margin-top:10px;display:flex;flex-wrap:wrap;gap:8px}.refs a{color:#60a5fa;text-decoration:none;font-size:13px;border:1px solid #27272a;padding:4px 8px;border-radius:6px}.feedback strong,.answer strong{color:#f4f4f5}
 @media(max-width:640px){.summary{grid-template-columns:1fr}}
 </style></head><body><main>
 <h1>Exam Results</h1><section class="summary">
 <div class="stat"><span class="label">Accuracy</span><strong>${accuracy.toFixed(1)}%</strong></div>
 <div class="stat"><span class="label">Correct</span><strong>${evaluations.filter(e => e.isCorrect).length}/${evaluations.length}</strong></div>
 <div class="stat"><span class="label">Type</span><strong>${escapeHtml(config.type)}</strong></div></section>
-<h2>Review</h2>${questions.map((question, index) => `<article class="question"><strong>${index + 1}. ${escapeHtml(question.question)}</strong><div class="answer"><strong>Answer:</strong> ${escapeHtml(result.userAnswers[index] || 'No answer')}</div><div class="feedback"><strong>Feedback:</strong><br>${escapeHtml(evaluations[index]?.feedback || 'No feedback available.')}</div></article>`).join('')}
+<h2>Review</h2>${questions.map((question, index) => {
+            const ev = evaluations[index];
+            const cardClass = ev?.isCorrect ? 'question question-correct' : 'question question-wrong';
+            const refsHtml = Array.isArray(ev?.references) && ev.references.length > 0
+                ? `<div class="refs">${ev.references.map(ref => `<a href="${escapeHtml(ref.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(ref.title)} (${escapeHtml(ref.source)})</a>`).join('')}</div>`
+                : '';
+            return `<article class="${cardClass}"><strong>${index + 1}. ${escapeHtml(question.question)}</strong><div class="answer"><strong>Answer:</strong> ${escapeHtml(result.userAnswers[index] || 'No answer')}</div><div class="feedback"><strong>Feedback:</strong><br>${escapeHtml(ev?.feedback || 'No feedback available.')}</div>${refsHtml}</article>`;
+        }).join('')}
 </main></body></html>`;
         const blob = new Blob([reportHtml], { type: 'text/html;charset=utf-8' });
         const url = URL.createObjectURL(blob);
@@ -165,35 +172,107 @@ main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-siz
                     <div>
                         <h3 className="text-xl sm:text-2xl font-bold mb-4 transition-colors duration-200">Review</h3>
                         <div className="space-y-4 sm:space-y-6">
-                            {questions.map((q, i) => (
-                                <div key={i} className="p-3 sm:p-4 border border-border rounded-lg bg-card/50 transition-colors duration-200">
-                                    <div className="flex items-start gap-3">
-                                        {evaluations[i].isCorrect ? <CheckCircle2 className="h-5 w-5 sm:h-6 sm:w-6 text-success flex-shrink-0 mt-1"/> : <XCircle className="h-5 w-5 sm:h-6 sm:w-6 text-destructive flex-shrink-0 mt-1"/>}
-                                        <div className="min-w-0 flex-1">
-                                            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                                                <p className="font-semibold text-sm sm:text-base text-card-foreground break-words transition-colors duration-200">{i+1}. {q.question}</p>
-                                                <QuestionPinButton
-                                                    key={q.id || i}
-                                                    question={q}
-                                                    sourceTitle={config.title}
-                                                    resolvedAnswer={
-                                                        formatPinnedAnswer(
-                                                            q.correctAnswer || evaluations[i]?.correctAnswer,
-                                                            evaluations[i]?.feedback
-                                                        ) || undefined
-                                                    }
-                                                    className="self-start shrink-0"
-                                                />
+                            {questions.map((q, i) => {
+                                const evaluation = evaluations[i];
+                                const isCorrect = Boolean(evaluation?.isCorrect);
+                                const references = Array.isArray(evaluation?.references) ? evaluation.references : [];
+                                const resolvedAnswer = formatPinnedAnswer(
+                                    q.correctAnswer || evaluation?.correctAnswer,
+                                    evaluation?.feedback
+                                );
+
+                                return (
+                                    <div
+                                        key={q.id || i}
+                                        data-testid={`result-card-${i}`}
+                                        data-result-status={isCorrect ? 'correct' : 'incorrect'}
+                                        className={`p-3 sm:p-5 rounded-xl bg-card/80 border border-l-4 transition-colors duration-200 ${
+                                            isCorrect
+                                                ? 'border-emerald-500/45 border-l-emerald-500'
+                                                : 'border-red-500/45 border-l-red-500'
+                                        }`}
+                                    >
+                                        <div className="flex items-start gap-3">
+                                            <div
+                                                data-testid={`result-icon-${i}`}
+                                                className={`mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full border bg-background ${
+                                                    isCorrect
+                                                        ? 'border-emerald-500/50 text-emerald-600 dark:text-emerald-400'
+                                                        : 'border-red-500/50 text-red-600 dark:text-red-400'
+                                                }`}
+                                                aria-label={isCorrect ? 'Correct answer' : 'Incorrect answer'}
+                                            >
+                                                {isCorrect ? (
+                                                    <CheckCircle2 className="h-4 w-4" />
+                                                ) : (
+                                                    <XCircle className="h-4 w-4" />
+                                                )}
                                             </div>
-                                            <p className="text-xs sm:text-sm mt-2 text-card-foreground"><span className="font-semibold text-card-foreground">Answer:</span> <span className="text-muted-foreground transition-colors duration-200">{result.userAnswers[i] || "No answer"}</span></p>
-                                            <div className="mt-3 bg-muted/60 border border-border/50 p-2 sm:p-3 rounded-md transition-colors duration-200">
-                                                <p className="font-semibold text-xs sm:text-sm text-card-foreground transition-colors duration-200">Feedback:</p>
-                                                <p className="text-xs sm:text-sm text-muted-foreground transition-colors duration-200">{evaluations[i].feedback}</p>
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                                                    <p className="font-semibold text-sm sm:text-base text-card-foreground break-words transition-colors duration-200">
+                                                        {i + 1}. {q.question}
+                                                    </p>
+                                                    <QuestionPinButton
+                                                        key={q.id || i}
+                                                        question={q}
+                                                        sourceTitle={config.title}
+                                                        resolvedAnswer={resolvedAnswer || undefined}
+                                                        className="self-start shrink-0"
+                                                    />
+                                                </div>
+
+                                                <p className="text-xs sm:text-sm mt-2 text-card-foreground">
+                                                    <span className="font-semibold text-card-foreground">Your Answer:</span>{' '}
+                                                    <span className="text-muted-foreground transition-colors duration-200">
+                                                        {result.userAnswers[i] || 'No answer'}
+                                                    </span>
+                                                </p>
+
+                                                {!isCorrect && resolvedAnswer && (
+                                                    <p className="text-xs sm:text-sm mt-1 text-card-foreground">
+                                                        <span className="font-semibold text-card-foreground">Correct Answer:</span>{' '}
+                                                        <span className="text-muted-foreground transition-colors duration-200">
+                                                            {resolvedAnswer}
+                                                        </span>
+                                                    </p>
+                                                )}
+
+                                                <div className="mt-3 p-2.5 sm:p-3 rounded-lg bg-muted/60 border border-border/50 transition-colors duration-200">
+                                                    <p className="font-semibold text-xs sm:text-sm text-card-foreground transition-colors duration-200">Feedback:</p>
+                                                    <p className="text-xs sm:text-sm text-muted-foreground mt-0.5 transition-colors duration-200">
+                                                        {evaluation?.feedback || 'No feedback available.'}
+                                                    </p>
+                                                </div>
+
+                                                {references.length > 0 && (
+                                                    <div className="mt-3 pt-2.5 border-t border-border/50">
+                                                        <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-2">
+                                                            <BookOpen className="h-3.5 w-3.5" />
+                                                            <span>Verified References</span>
+                                                        </p>
+                                                        <div className="flex flex-wrap gap-2">
+                                                            {references.map((ref, refIdx) => (
+                                                                <a
+                                                                    key={`${ref.url}-${refIdx}`}
+                                                                    href={ref.url}
+                                                                    target="_blank"
+                                                                    rel="noopener noreferrer"
+                                                                    className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background/80 px-2.5 py-1 text-xs text-foreground hover:border-primary/50 hover:text-primary transition-colors"
+                                                                >
+                                                                    <span className="max-w-[240px] truncate font-medium">{ref.title}</span>
+                                                                    <span className="text-[10px] text-muted-foreground">({ref.source})</span>
+                                                                    <ExternalLink className="h-3 w-3 flex-shrink-0 text-muted-foreground" />
+                                                                </a>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                )}
                                             </div>
                                         </div>
                                     </div>
-                                </div>
-                            ))}
+                                );
+                            })}
                         </div>
                     </div>
                 </div></ShaderBackground>

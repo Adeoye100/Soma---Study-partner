@@ -263,6 +263,18 @@ export const evaluateExam = async (
     ...(typeof r.correctAnswer === 'string' && r.correctAnswer.trim()
       ? { correctAnswer: r.correctAnswer.trim() }
       : {}),
+    ...(Array.isArray(r.references) && r.references.length > 0
+      ? {
+          references: r.references
+            .filter((ref: any) => ref && typeof ref.url === 'string' && typeof ref.title === 'string')
+            .map((ref: any) => ({
+              title: ref.title,
+              url: ref.url,
+              source: ref.source || 'Reference',
+              ...(typeof ref.snippet === 'string' ? { snippet: ref.snippet } : {}),
+            })),
+        }
+      : {}),
   }));
 };
 

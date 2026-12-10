@@ -1,0 +1,120 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import ResultsScreen from './ResultsScreen';
+import { Difficulty, ExamResult, ExamType, TimeIntensity } from '../types';
+
+vi.mock('recharts', () => ({
+  ResponsiveContainer: ({ children }: any) => <div>{children}</div>,
+  BarChart: ({ children }: any) => <div>{children}</div>,
+  Bar: () => <div />,
+  XAxis: () => <div />,
+  YAxis: () => <div />,
+  CartesianGrid: () => <div />,
+  Tooltip: () => <div />,
+  Legend: () => <div />,
+}));
+
+vi.mock('./ShaderBackground', () => ({
+  default: ({ children }: any) => <div>{children}</div>,
+}));
+
+vi.mock('./QuestionPinButton', () => ({
+  default: () => <button type="button">Pin</button>,
+}));
+
+describe('ResultsScreen green/red cards and verified reference links', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('colors correct cards green, incorrect cards red, and renders clickable verified references', () => {
+    const result: ExamResult = {
+      examId: 'exam-1',
+      score: 50,
+      totalQuestions: 2,
+      timeTaken: 120,
+      config: {
+        title: 'Data Structures Quiz',
+        topics: 'Trees, Sorting',
+        type: ExamType.OBJECTIVE,
+        difficulty: Difficulty.INTERMEDIATE,
+        intensity: TimeIntensity.MODERATE,
+        numQuestions: 2,
+      },
+      questions: [
+        {
+          id: 'q1',
+          question: 'What is the average lookup time of a balanced BST?',
+          options: ['O(1)', 'O(log n)', 'O(n)', 'O(n^2)'],
+          correctAnswer: 'O(log n)',
+          topic: 'Trees',
+        },
+        {
+          id: 'q2',
+          question: 'Which sorting algorithm is guaranteed O(n log n) in worst case?',
+          options: ['Bubble Sort', 'Insertion Sort', 'Merge Sort', 'Selection Sort'],
+          correctAnswer: 'Merge Sort',
+          topic: 'Sorting',
+        },
+      ],
+      userAnswers: ['O(log n)', 'Bubble Sort'],
+      evaluations: [
+        {
+          score: 10,
+          isCorrect: true,
+          topic: 'Trees',
+          correctAnswer: 'O(log n)',
+          feedback: 'Correct! Balanced trees halve the search space each step.',
+          references: [
+            {
+              title: 'Binary search tree',
+              url: 'https://en.wikipedia.org/wiki/Binary_search_tree',
+              source: 'Wikipedia',
+            },
+          ],
+        },
+        {
+          score: 0,
+          isCorrect: false,
+          topic: 'Sorting',
+          correctAnswer: 'Merge Sort',
+          feedback: 'Incorrect. Merge Sort maintains O(n log n) in the worst case.',
+          references: [
+            {
+              title: 'Merge sort',
+              url: 'https://en.wikipedia.org/wiki/Merge_sort',
+              source: 'Wikipedia',
+            },
+          ],
+        },
+      ],
+    };
+
+    render(<ResultsScreen result={result} onRestart={vi.fn()} />);
+
+    const correctCard = screen.getByTestId('result-card-0');
+    expect(correctCard).toHaveAttribute('data-result-status', 'correct');
+    expect(correctCard.className).toContain('border-l-emerald-500');
+    expect(correctCard.className).toContain('bg-card/80');
+    expect(correctCard.className).not.toContain('bg-emerald-500');
+
+    const correctIcon = screen.getByTestId('result-icon-0');
+    expect(correctIcon.className).toContain('text-emerald-600');
+
+    const wrongCard = screen.getByTestId('result-card-1');
+    expect(wrongCard).toHaveAttribute('data-result-status', 'incorrect');
+    expect(wrongCard.className).toContain('border-l-red-500');
+    expect(wrongCard.className).toContain('bg-card/80');
+    expect(wrongCard.className).not.toContain('bg-red-500');
+
+    const wrongIcon = screen.getByTestId('result-icon-1');
+    expect(wrongIcon.className).toContain('text-red-600');
+
+    const bstLink = screen.getByRole('link', { name: /Binary search tree/i });
+    expect(bstLink).toHaveAttribute('href', 'https://en.wikipedia.org/wiki/Binary_search_tree');
+    expect(bstLink).toHaveAttribute('target', '_blank');
+
+    const mergeSortLink = screen.getByRole('link', { name: /Merge sort/i });
+    expect(mergeSortLink).toHaveAttribute('href', 'https://en.wikipedia.org/wiki/Merge_sort');
+  });
+});

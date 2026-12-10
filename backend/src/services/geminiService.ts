@@ -2,6 +2,8 @@ import crypto from 'crypto';
 import { config } from '@/config';
 import { AIServiceError } from '@/middleware/errorHandler';
 import { TextSanitizer } from '@/services/file-processing/TextSanitizer';
+import { factCheckModule } from '@/modules/fact-checker';
+import type { GroundedReference } from '@/seams/search-grounding';
 import winston from 'winston';
 
 const sanitizer = new TextSanitizer();
@@ -32,6 +34,7 @@ export interface Question {
   order_index: number;
   points: number;
   subject: string;
+  references?: GroundedReference[];
 }
 
 export interface UserAnswer {
@@ -1210,7 +1213,22 @@ export const generateExam = async (config: ExamConfig, materials: Material[]): P
 
   winston.info(`[exam/generate] Material mode classified as ${materialMode} (${extractedText.split(/\s+/).filter(Boolean).length} words)`);
 
-  const prompt = buildExamPrompt(extractedText, {
+  // Step 1: Pre-generation fact-check against external search adapters (skipped in test env unless explicitly enabled)
+  const shouldRunFactCheck =
+    process.env.DISABLE_FACT_CHECK !== 'true' &&
+    (process.env.NODE_ENV !== 'test' || process.env.ENABLE_FACT_CHECK_IN_TEST === 'true');
+
+  const factCheck = shouldRunFactCheck
+    ? await factCheckModule.buildFactCheckedContext(extractedText, config.subject)
+    : { references: [], promptContext: '', providerUsed: null };
+
+  if (factCheck.references.length > 0) {
+    winston.info(
+      `[exam/generate] Fact-check grounded with ${factCheck.references.length} reference(s) via ${factCheck.providerUsed || 'search'}`
+    );
+  }
+
+  let prompt = buildExamPrompt(extractedText, {
     subject: config.subject || '',
     type: config.type,
     difficulty: config.difficulty,
@@ -1218,11 +1236,22 @@ export const generateExam = async (config: ExamConfig, materials: Material[]): P
     ...(config.timeLimit !== undefined && { timeLimit: config.timeLimit })
   });
 
-  return generateAndParseWithRetry(prompt, {
+  if (factCheck.promptContext) {
+    prompt = `${prompt}\n\n${factCheck.promptContext}`;
+  }
+
+  const generated = await generateAndParseWithRetry(prompt, {
     type: config.type,
     subject: config.subject || 'General',
     difficulty: config.difficulty
   });
+
+  // Step 2: Attach verified clickable external reference links per question (persisted & shown only after exam submission)
+  if (!shouldRunFactCheck) {
+    return generated;
+  }
+
+  return factCheckModule.attachAnswerReferences(generated, factCheck.references, config.subject);
 };
 
 export const generateExamEnhanced = generateExam;

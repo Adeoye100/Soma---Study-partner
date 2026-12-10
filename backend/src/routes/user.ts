@@ -6,6 +6,7 @@ import { AuthenticatedRequest } from '@/middleware/auth';
 import { checkValidationResult } from '@/middleware/requestValidator';
 import { UserProfileService, validateAndSanitizeAvatarBuffer } from '@/services/userProfileService';
 import { pinnedQuestionService } from '@/services/pinnedQuestionService';
+import { studyReminderService } from '@/services/studyReminderService';
 import { logger } from '@/shared/utils/logger';
 
 const router = Router();
@@ -274,6 +275,83 @@ router.delete('/pins/:id',
       res.status(500).json({
         error: 'Could not delete pinned question',
         message: 'We could not remove that pinned question right now. Please try again.',
+      });
+    }
+  })
+);
+
+/**
+ * @route   GET /api/user/study-reminder
+ * @desc    Get daily study reminder onboarding preferences for the authenticated user
+ * @access  Private
+ */
+router.get('/study-reminder',
+  asyncHandler(async (req: Request, res: Response) => {
+    const userId = (req as AuthenticatedRequest).user?.id;
+    if (!userId) {
+      res.status(401).json({ error: 'Sign in required', message: 'Please sign in to continue.' });
+      return;
+    }
+
+    try {
+      const reminder = await studyReminderService.getPreferences(userId);
+      res.status(200).json({ success: true, reminder });
+    } catch (error: any) {
+      logger.error('[user/study-reminder] Failed to load preferences', {
+        userId,
+        message: error?.message,
+        stack: error?.stack,
+      });
+      res.status(500).json({
+        error: 'Could not load reminder settings',
+        message: 'We could not load your daily reminder settings right now. Please try again.',
+      });
+    }
+  })
+);
+
+/**
+ * @route   PUT /api/user/study-reminder
+ * @desc    Save daily study reminder onboarding preferences for the authenticated user
+ * @access  Private
+ */
+router.put('/study-reminder',
+  body('enabled').isBoolean().withMessage('enabled must be a boolean.'),
+  body('reminderTime')
+    .isString()
+    .matches(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .withMessage('reminderTime must be in 24-hour HH:MM format.'),
+  body('timezone').optional().isString().trim().isLength({ min: 1, max: 80 }),
+  body('daysOfWeek').optional().isArray({ min: 1, max: 7 }),
+  body('emailEnabled').optional().isBoolean(),
+  body('onboardingCompleted').optional().isBoolean(),
+  checkValidationResult,
+  asyncHandler(async (req: Request, res: Response) => {
+    const userId = (req as AuthenticatedRequest).user?.id;
+    if (!userId) {
+      res.status(401).json({ error: 'Sign in required', message: 'Please sign in to continue.' });
+      return;
+    }
+
+    try {
+      const reminder = await studyReminderService.upsertPreferences(userId, {
+        enabled: Boolean(req.body.enabled),
+        reminderTime: req.body.reminderTime,
+        timezone: req.body.timezone || 'UTC',
+        daysOfWeek: Array.isArray(req.body.daysOfWeek) ? req.body.daysOfWeek : [0, 1, 2, 3, 4, 5, 6],
+        emailEnabled: Boolean(req.body.emailEnabled),
+        onboardingCompleted: req.body.onboardingCompleted !== false,
+      });
+      res.status(200).json({ success: true, reminder });
+    } catch (error: any) {
+      logger.error('[user/study-reminder] Failed to save preferences', {
+        userId,
+        message: error?.message,
+        stack: error?.stack,
+      });
+      res.status(500).json({
+        error: 'Could not save reminder settings',
+        message: 'We could not save your daily reminder right now. Please try again.',
       });
     }
   })
