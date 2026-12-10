@@ -229,9 +229,22 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
       'createSession',
       async () => {
         const now = new Date().toISOString();
+        const sessionPayload = {
+          exam_id: data.exam_id,
+          user_id: data.user_id,
+          status: data.status ?? 'in_progress',
+          started_at: data.started_at ?? now,
+          completed_at: data.completed_at ?? data.submitted_at ?? null,
+          time_taken: typeof data.time_taken === 'number' ? data.time_taken : null,
+          current_question_index:
+            typeof data.current_question_index === 'number' ? data.current_question_index : 0,
+          answers: data.answers ?? {},
+          created_at: now,
+          updated_at: now,
+        };
         const { data: row, error } = await this.db
           .from('clerk_exam_sessions')
-          .insert([{ ...data, created_at: now, updated_at: now }])
+          .insert([sessionPayload])
           .select('*')
           .single();
 
@@ -268,10 +281,24 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
     await this.runWithFallback(
       'updateSession',
       async () => {
-        const { user_id: _ignoredOwner, ...safeUpdates } = updates;
+        const safeUpdates: Record<string, unknown> = {
+          updated_at: new Date().toISOString(),
+        };
+        if (updates.status !== undefined) safeUpdates.status = updates.status;
+        if (updates.completed_at !== undefined) {
+          safeUpdates.completed_at = updates.completed_at;
+        } else if (updates.submitted_at !== undefined) {
+          safeUpdates.completed_at = updates.submitted_at;
+        }
+        if (updates.time_taken !== undefined) safeUpdates.time_taken = updates.time_taken;
+        if (updates.current_question_index !== undefined) {
+          safeUpdates.current_question_index = updates.current_question_index;
+        }
+        if (updates.answers !== undefined) safeUpdates.answers = updates.answers;
+
         const { error } = await this.db
           .from('clerk_exam_sessions')
-          .update({ ...safeUpdates, updated_at: new Date().toISOString() })
+          .update(safeUpdates)
           .eq('id', id)
           .eq('user_id', userId);
 

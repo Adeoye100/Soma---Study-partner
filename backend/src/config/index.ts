@@ -135,7 +135,9 @@ export const config: Config = {
       : [
           'google/gemini-2.5-flash-lite',
           'google/gemini-3.1-flash-lite',
-          'baidu/ernie-5.5-flash-preview:free',
+          'meta-llama/llama-3.3-70b-instruct:free',
+          'mistralai/mistral-small-3.1-24b-instruct:free',
+          'qwen/qwen-2.5-72b-instruct:free',
           'google/gemma-4-26b-a4b-it:free',
           'google/gemma-4-31b-it:free',
           'openrouter/free',

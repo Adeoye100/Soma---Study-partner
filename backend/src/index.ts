@@ -37,6 +37,8 @@ import healthRouter      from '@/routes/health';
 // ── App ───────────────────────────────────────────────────────────────────────
 
 const app: Express = express();
+// Trust first reverse-proxy hop (Render / cloud load balancer) so X-Forwarded-For works with express-rate-limit
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
 
 // ── Security middleware ───────────────────────────────────────────────────────

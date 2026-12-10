@@ -119,7 +119,7 @@ export async function fetchWithBackoff(
       const affordMatch = errorText.match(/can only afford\s+(\d+)/i);
       const affordableTokens = affordMatch ? parseInt(affordMatch[1], 10) : 0;
 
-      if (affordableTokens >= 512 && typeof options.body === 'string') {
+      if (affordableTokens >= 1500 && typeof options.body === 'string') {
         try {
           const parsedBody = JSON.parse(options.body);
           const safeMaxTokens = Math.max(512, Math.floor(affordableTokens * 0.9));
@@ -274,71 +274,135 @@ export async function callOpenRouterWithModels(
     const apiKey = keysOverride[startKeyIndex];
 
     const isFreeRouterModel = model.endsWith(':free') || model === 'openrouter/free';
-    const requestBody: any = {
-      model,
-      messages,
-      temperature: 0.7,
-      top_p: 0.95,
-      // Paid models respect openRouterMaxTokens (credit-safe); $0 free models get 8192 to avoid length truncation
-      max_tokens: isFreeRouterModel ? Math.max(config.openRouterMaxTokens, 8192) : config.openRouterMaxTokens,
-    };
+    const hasNextModel = i < candidateModels.length - 1;
+    const perAttemptTimeoutMs = hasNextModel ? 22_000 : 32_000;
 
-    if (responseFormat && !isFreeRouterModel) {
-      requestBody.response_format = responseFormat;
-    }
+    const buildRequestOptions = (includeReasoningControl: boolean): RequestInit => {
+      const requestBody: any = {
+        model,
+        messages,
+        temperature: 0.7,
+        top_p: 0.95,
+        // Cap at openRouterMaxTokens (4096) so free providers do not place requests in slow 8k queues
+        // or spend thousands of tokens in hidden reasoning traces.
+        max_tokens: config.openRouterMaxTokens,
+      };
 
-    const options: RequestInit = {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
-        'HTTP-Referer': 'https://smart-examination.app',
-        'X-Title': 'Smart Examination App',
-      },
-      body: JSON.stringify(requestBody),
+      if (isFreeRouterModel && includeReasoningControl) {
+        // Prevent reasoning-capable free models (especially via openrouter/free) from burning
+        // their entire output token budget on hidden chain-of-thought before emitting JSON.
+        requestBody.reasoning = { effort: 'none', exclude: true };
+      }
+
+      if (responseFormat && !isFreeRouterModel) {
+        requestBody.response_format = responseFormat;
+      }
+
+      const init: RequestInit = {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`,
+          'HTTP-Referer': 'https://smart-examination.app',
+          'X-Title': 'Smart Examination App',
+        },
+        body: JSON.stringify(requestBody),
+      };
+
+      if (process.env.NODE_ENV !== 'test' && typeof AbortSignal?.timeout === 'function') {
+        init.signal = AbortSignal.timeout(perAttemptTimeoutMs);
+      }
+
+      return init;
     };
 
     try {
-      const hasNextModel = i < candidateModels.length - 1;
-      // When fallback models are available, fail over quickly on upstream 429/5xx
-      // instead of burning 15s+ retrying a single rate-limited provider pool.
-      const maxRetries = hasNextModel ? Math.min(keysOverride.length - 1, 1) : Math.max(keysOverride.length - 1, 3);
-      const initialBackoff = hasNextModel ? 400 : 1000;
-      const response = await fetchWithBackoff(url, options, maxRetries, initialBackoff, startKeyIndex, keysOverride);
-      const data = (await response.json()) as any;
+      // Upstream 429s on `:free` models are provider-wide pool congestion; fail over immediately (0 retries)
+      // when another candidate model is waiting instead of sleeping across multiple keys on the same pool.
+      const maxRetries = hasNextModel
+        ? (model.endsWith(':free') ? 0 : Math.min(keysOverride.length - 1, 1))
+        : Math.max(keysOverride.length - 1, 2);
+      const initialBackoff = hasNextModel ? 300 : 800;
 
-      if (data.error) {
-        throw new Error(data.error?.message || 'API Error');
+      const executeAttempt = async (): Promise<any> => {
+        let response: Response;
+        try {
+          response = await fetchWithBackoff(
+            url,
+            buildRequestOptions(true),
+            maxRetries,
+            initialBackoff,
+            startKeyIndex,
+            keysOverride
+          );
+        } catch (firstErr) {
+          // If a specific free provider rejects the `reasoning` parameter with HTTP 400, retry once without it.
+          if (isFreeRouterModel && firstErr instanceof NonRetryableHttpError && firstErr.status === 400) {
+            response = await fetchWithBackoff(
+              url,
+              buildRequestOptions(false),
+              0,
+              initialBackoff,
+              startKeyIndex,
+              keysOverride
+            );
+          } else {
+            throw firstErr;
+          }
+        }
+
+        const data = (await response.json()) as any;
+        if (data.error) {
+          throw new Error(data.error?.message || 'API Error');
+        }
+
+        const content = data?.choices?.[0]?.message?.content;
+        if (typeof content !== 'string' || !content.trim()) {
+          const finishReason = data?.choices?.[0]?.finish_reason;
+          throw new EmptyModelResponseError(model, finishReason);
+        }
+
+        return data;
+      };
+
+      try {
+        return await executeAttempt();
+      } catch (attemptErr) {
+        // When openrouter/free is the last candidate and picked a slow/truncated reasoning model,
+        // re-roll once immediately so OpenRouter can route to a different free model.
+        if (model === 'openrouter/free' && !hasNextModel && attemptErr instanceof EmptyModelResponseError) {
+          winston.warn('[geminiService] openrouter/free returned empty content; re-rolling once for a non-reasoning free provider.');
+          return await executeAttempt();
+        }
+        throw attemptErr;
       }
-
-      const content = data?.choices?.[0]?.message?.content;
-      if (typeof content !== 'string' || !content.trim()) {
-        const finishReason = data?.choices?.[0]?.finish_reason;
-        throw new EmptyModelResponseError(model, finishReason);
-      }
-
-      return data;
-    } catch (error) {
+    } catch (error: any) {
       lastError = error;
+      const isTimeoutError = error?.name === 'TimeoutError' || error?.name === 'AbortError';
 
       if (useCooldowns && error instanceof NonRetryableHttpError) {
         if (error.status === 402) {
-          modelCooldownUntil.set(model, Date.now() + 5 * 60 * 1000); // 5 min cooldown for out-of-credit paid model
+          modelCooldownUntil.set(model, Date.now() + 30 * 60 * 1000); // 30 min cooldown for out-of-credit paid model
         } else if (error.status === 404) {
           modelCooldownUntil.set(model, Date.now() + 60 * 60 * 1000); // 1 hr cooldown for retired model
+        } else if (error.status === 429 && model !== 'openrouter/free') {
+          modelCooldownUntil.set(model, Date.now() + 45 * 1000); // 45s cooldown for upstream-congested model
         }
       }
 
       const shouldFailoverModel =
+        isTimeoutError ||
         error instanceof EmptyModelResponseError ||
         (error instanceof NonRetryableHttpError &&
           (error.status === 404 || error.status === 402 || error.status === 429 || error.status >= 500));
 
       if (shouldFailoverModel && i < candidateModels.length - 1) {
         const reason =
-          error instanceof EmptyModelResponseError
-            ? `empty content (${error.finishReason || 'unknown'})`
-            : `HTTP ${(error as NonRetryableHttpError).status}`;
+          isTimeoutError
+            ? `timeout after ${perAttemptTimeoutMs}ms`
+            : error instanceof EmptyModelResponseError
+              ? `empty content (${error.finishReason || 'unknown'})`
+              : `HTTP ${(error as NonRetryableHttpError).status}`;
         winston.warn(
           `[geminiService] OpenRouter model "${model}" failed (${reason}). Falling back to "${candidateModels[i + 1]}".`
         );

@@ -650,5 +650,45 @@ describe('Security & Architecture Hardening Verification', () => {
       expect(devOrigins).toContain('http://localhost:5173');
       expect(devOrigins).toContain('http://127.0.0.1:3000');
     });
+
+    it('sanitizes clerk_exam_sessions insert payload to schema columns only', async () => {
+      let insertedRows: any[] = [];
+      const fakeDb: any = {
+        from: (table: string) => ({
+          insert: (rows: any[]) => {
+            expect(table).toBe('clerk_exam_sessions');
+            insertedRows = rows;
+            return {
+              select: () => ({
+                single: () => Promise.resolve({ data: { id: 'sess-clean-1', ...rows[0] }, error: null }),
+              }),
+            };
+          },
+        }),
+      };
+
+      const adapter = new ClerkSupabaseStoreAdapter(fakeDb);
+      const submittedAt = '2026-12-09T23:29:37.000Z';
+      await adapter.createSession({
+        exam_id: 'exam-1',
+        user_id: 'user_clerk_1',
+        status: 'completed',
+        started_at: submittedAt,
+        submitted_at: submittedAt,
+        total_questions: 10,
+        correct_answers: 9,
+        score: 90,
+        score_percent: 90,
+        answers: { q1: 'A' },
+      });
+
+      expect(insertedRows).toHaveLength(1);
+      expect(insertedRows[0].completed_at).toBe(submittedAt);
+      expect(insertedRows[0].correct_answers).toBeUndefined();
+      expect(insertedRows[0].total_questions).toBeUndefined();
+      expect(insertedRows[0].score).toBeUndefined();
+      expect(insertedRows[0].score_percent).toBeUndefined();
+      expect(insertedRows[0].submitted_at).toBeUndefined();
+    });
   });
 });

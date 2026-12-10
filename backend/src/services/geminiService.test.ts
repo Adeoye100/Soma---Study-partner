@@ -389,6 +389,32 @@ ${sa}
       expect(requestedModels).toEqual(['openrouter/free', 'baidu/ernie-5.5-flash-preview:free']);
       expect(data.choices[0].message.content).toBe('[{"question_text":"ok"}]');
     });
+
+    it('disables token-burning reasoning on free models and excludes retired baidu/ernie fallback', async () => {
+      jest.spyOn(winston, 'warn').mockImplementation((() => winston) as any);
+      expect(config.openRouterFallbackModels).not.toContain('baidu/ernie-5.5-flash-preview:free');
+      expect(config.openRouterFallbackModels).toContain('meta-llama/llama-3.3-70b-instruct:free');
+
+      let capturedBody: any = null;
+      jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+        capturedBody = JSON.parse(String(init?.body || '{}'));
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: '[{"question_text":"fast"}]' } }] }),
+          { status: 200 }
+        );
+      });
+
+      await callOpenRouterWithModels(
+        [{ role: 'user', content: 'Generate 1 question' }],
+        ['openrouter/free'],
+        { type: 'json_object' },
+        ['test-key-0']
+      );
+
+      expect(capturedBody).not.toBeNull();
+      expect(capturedBody.max_tokens).toBeLessThanOrEqual(4096);
+      expect(capturedBody.reasoning).toEqual({ effort: 'none', exclude: true });
+    });
   });
 
   describe('parseGeminiResponse resilience against truncated and slightly malformed LLM JSON', () => {

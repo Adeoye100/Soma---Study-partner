@@ -458,22 +458,22 @@ export class FreeOcrService {
 
       try {
         await execFileAsync('pdftoppm', [
-          '-png',
+          '-jpeg',
           '-r',
-          '150',
+          '120',
           '-f',
           '1',
           '-l',
           String(maxPages),
           tempPdfPath,
           outputPrefix,
-        ], { timeout: 30_000 });
+        ], { timeout: 60_000 });
         const files = await fs.readdir(tempDir);
         convertedImages = files
-          .filter(f => f.startsWith(`page_${tempId}`) && f.endsWith('.png'))
+          .filter(f => f.startsWith(`page_${tempId}`) && /\.(?:jpe?g|png)$/i.test(f))
           .sort((a, b) => {
-            const numA = parseInt(a.match(/(\d+)\.png$/)?.[1] || '0', 10);
-            const numB = parseInt(b.match(/(\d+)\.png$/)?.[1] || '0', 10);
+            const numA = parseInt(a.match(/(\d+)\.(?:jpe?g|png)$/i)?.[1] || '0', 10);
+            const numB = parseInt(b.match(/(\d+)\.(?:jpe?g|png)$/i)?.[1] || '0', 10);
             return numA - numB;
           })
           .map(f => path.join(tempDir, f));
