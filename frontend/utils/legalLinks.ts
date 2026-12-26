@@ -4,7 +4,7 @@ const rawDocsBase =
     ? import.meta.env.VITE_DOCS_URL.trim()
     : '';
 
-export const SOMMA_DOCS_BASE_URL = (rawDocsBase || 'https://somma-doc.vercel.app').replace(/\/+$/, '');
+export const SOMMA_DOCS_BASE_URL = (rawDocsBase || 'https://sommadoc.vercel.app').replace(/\/+$/, '');
 
 export const SOMMA_LEGAL_LINKS = {
   home: SOMMA_DOCS_BASE_URL,

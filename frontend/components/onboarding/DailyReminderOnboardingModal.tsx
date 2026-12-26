@@ -24,6 +24,7 @@ import {
   getOnboardingIntroCopy,
 } from '../../utils/studyReminderMessages';
 import type { UserTrustStatus } from '../../services/marketplaceApi';
+import { SOMMA_LEGAL_LINKS } from '../../utils/legalLinks';
 
 interface DailyReminderOnboardingModalProps {
   firstName?: string;
@@ -195,7 +196,15 @@ const DailyReminderOnboardingModal: React.FC<DailyReminderOnboardingModalProps> 
                   : 'Unlimited AI exam generations active'}
               </p>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                To keep Somma fair and stop automated abuse, each verified student account and device receives 3 free starter AI exam generations. Disposable emails and multi-account farming are blocked automatically.
+                To keep Somma fair and stop automated abuse, each verified student account and device receives 3 free starter AI exam generations. Disposable emails and multi-account farming are blocked automatically.{' '}
+                <a
+                  href={SOMMA_LEGAL_LINKS.privacy}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-card-foreground underline underline-offset-2 hover:opacity-80"
+                >
+                  Privacy &amp; Legal Docs
+                </a>
               </p>
               {trustStatus?.phoneVerificationRequired && !trustStatus.phoneVerified && (
                 <p className="text-xs font-medium text-card-foreground border-t border-border pt-2 mt-2">

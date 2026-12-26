@@ -92,10 +92,11 @@ describe('LandingFooter', () => {
     const cookieLink = screen.getByRole('link', { name: /Cookie policy/i });
     const eulaLink = screen.getByRole('link', { name: /Software EULA/i });
 
+    expect(docLink).toHaveAttribute('href', 'https://sommadoc.vercel.app');
     expect(docLink).toHaveAttribute('target', '_blank');
     expect(docLink).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(refundLink.getAttribute('href')).toContain('#section-refund');
-    expect(cookieLink.getAttribute('href')).toContain('#section-cookies');
-    expect(eulaLink.getAttribute('href')).toContain('#section-eula');
+    expect(refundLink).toHaveAttribute('href', 'https://sommadoc.vercel.app/#section-refund');
+    expect(cookieLink).toHaveAttribute('href', 'https://sommadoc.vercel.app/#section-cookies');
+    expect(eulaLink).toHaveAttribute('href', 'https://sommadoc.vercel.app/#section-eula');
   });
 });

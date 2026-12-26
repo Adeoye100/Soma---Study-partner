@@ -5,6 +5,7 @@ import { dark } from '@clerk/themes';
 import ShaderBackground from '../ShaderBackground';
 import InspirationCard from '../InspirationCard';
 import InfoModal from '../InfoModal';
+import { SOMMA_LEGAL_LINKS } from '../../utils/legalLinks';
 import AppIcon from '../AppIcon';
 import LoginBackdrop from './LoginBackdrop';
 import { useTheme } from '../../context/ThemeContext';
@@ -159,6 +160,45 @@ const AuthContainer: React.FC = () => {
                   appearance={clerkAppearance}
                 />
               )}
+              <p className="mt-4 max-w-sm text-center text-[11px] leading-relaxed text-[#b2a797]">
+                By continuing, you agree to Somma&apos;s{' '}
+                <a
+                  href={SOMMA_LEGAL_LINKS.terms}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#d8cbbc] underline underline-offset-2 hover:opacity-80"
+                >
+                  Terms
+                </a>
+                ,{' '}
+                <a
+                  href={SOMMA_LEGAL_LINKS.privacy}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#d8cbbc] underline underline-offset-2 hover:opacity-80"
+                >
+                  Privacy Policy
+                </a>
+                ,{' '}
+                <a
+                  href={SOMMA_LEGAL_LINKS.refund}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#d8cbbc] underline underline-offset-2 hover:opacity-80"
+                >
+                  Refund Policy
+                </a>
+                , and{' '}
+                <a
+                  href={SOMMA_LEGAL_LINKS.eula}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#d8cbbc] underline underline-offset-2 hover:opacity-80"
+                >
+                  EULA
+                </a>
+                .
+              </p>
             </div>
           </ShaderBackground>
         </div>
