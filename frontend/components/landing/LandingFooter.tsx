@@ -6,6 +6,7 @@ import { useAnimeEntrance } from './useAnimeEntrance';
 import { useMagneticHover } from '../../utils/animeMotion';
 import { shouldUseStaticFallback } from './VideoBackground';
 import AppIcon from '../AppIcon';
+import { SOMMA_LEGAL_LINKS } from '../../utils/legalLinks';
 
 export const FOOTER_CTA_VIDEO_SRC = '/login-bg-footer.mp4';
 export const FOOTER_CTA_POSTER_SRC = '/login-bg-footer-poster.webp';
@@ -265,6 +266,16 @@ export const LandingFooter: React.FC<LandingFooterProps> = () => {
                     FAQ
                   </a>
                 </li>
+                <li>
+                  <a
+                    href={SOMMA_LEGAL_LINKS.home}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center py-2 hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Documentation
+                  </a>
+                </li>
               </ul>
             </div>
 
@@ -301,7 +312,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = () => {
                   <button
                     type="button"
                     onClick={(e) => openLegalModal('privacy', e)}
-                    className="inline-flex items-center py-2 border-0 bg-transparent hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="inline-flex items-center py-1.5 border-0 bg-transparent hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     Privacy policy
                   </button>
@@ -310,10 +321,40 @@ export const LandingFooter: React.FC<LandingFooterProps> = () => {
                   <button
                     type="button"
                     onClick={(e) => openLegalModal('terms', e)}
-                    className="inline-flex items-center py-2 border-0 bg-transparent hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="inline-flex items-center py-1.5 border-0 bg-transparent hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     Terms of service
                   </button>
+                </li>
+                <li>
+                  <a
+                    href={SOMMA_LEGAL_LINKS.refund}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center py-1.5 hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Refund &amp; disclaimer
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href={SOMMA_LEGAL_LINKS.cookies}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center py-1.5 hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Cookie policy
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href={SOMMA_LEGAL_LINKS.eula}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center py-1.5 hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Software EULA
+                  </a>
                 </li>
               </ul>
             </div>
@@ -428,7 +469,15 @@ export const LandingFooter: React.FC<LandingFooterProps> = () => {
                 )}
               </div>
 
-              <div className="flex justify-end pt-1">
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-border">
+                <a
+                  href={legalModal === 'privacy' ? SOMMA_LEGAL_LINKS.privacy : SOMMA_LEGAL_LINKS.terms}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs font-mono underline underline-offset-2 text-text-1 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Read full policy on Somma Docs
+                </a>
                 <button
                   type="button"
                   onClick={() => setLegalModal(null)}

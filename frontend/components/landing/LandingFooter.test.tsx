@@ -76,4 +76,26 @@ describe('LandingFooter', () => {
     expect(screen.getByTestId('footer-cta-poster')).toHaveAttribute('src', FOOTER_CTA_POSTER_SRC);
     expect(screen.queryByTestId('footer-cta-video')).not.toBeInTheDocument();
   });
+
+  it('links documentation, refund disclaimer, cookie policy, and EULA to the standalone Somma Docs portal', () => {
+    mockMatchMedia(true);
+    mockConnection({ saveData: false, effectiveType: '4g', downlink: 10 });
+
+    render(
+      <MemoryRouter>
+        <LandingFooter onScrollToSection={vi.fn()} />
+      </MemoryRouter>
+    );
+
+    const docLink = screen.getByRole('link', { name: /^Documentation$/i });
+    const refundLink = screen.getByRole('link', { name: /Refund & disclaimer/i });
+    const cookieLink = screen.getByRole('link', { name: /Cookie policy/i });
+    const eulaLink = screen.getByRole('link', { name: /Software EULA/i });
+
+    expect(docLink).toHaveAttribute('target', '_blank');
+    expect(docLink).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(refundLink.getAttribute('href')).toContain('#section-refund');
+    expect(cookieLink.getAttribute('href')).toContain('#section-cookies');
+    expect(eulaLink.getAttribute('href')).toContain('#section-eula');
+  });
 });
