@@ -8,6 +8,7 @@ import { Page3History } from './Page3History';
 import { Page4Library } from './Page4Library';
 import { Page5Marketplace } from './Page5Marketplace';
 import { DashboardView, UploadedFileRecord } from './types';
+import type { InfoModalTab } from '../InfoModal';
 import { ExamConfig, ExamResult, Question } from '../../types';
 import AppIcon from '../AppIcon';
 import { DirectionalSlide } from '@/components/ui/motion-primitives';
@@ -24,7 +25,7 @@ interface DashboardLayoutProps {
   onClearHistory: () => void;
   onLogout: () => void;
   onOpenProfileSettings: () => void;
-  onOpenInfoModal: () => void;
+  onOpenInfoModal: (tab?: InfoModalTab) => void;
 }
 
 export const DashboardLayout: React.FC<DashboardLayoutProps> = ({

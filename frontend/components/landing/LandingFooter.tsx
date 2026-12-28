@@ -6,6 +6,7 @@ import { useAnimeEntrance } from './useAnimeEntrance';
 import { useMagneticHover } from '../../utils/animeMotion';
 import { shouldUseStaticFallback } from './VideoBackground';
 import AppIcon from '../AppIcon';
+import TeamCreditsSection from '../TeamCreditsSection';
 import { SOMMA_LEGAL_LINKS } from '../../utils/legalLinks';
 
 export const FOOTER_CTA_VIDEO_SRC = '/login-bg-footer.mp4';
@@ -210,6 +211,9 @@ export const LandingFooter: React.FC<LandingFooterProps> = () => {
         </div>
       </section>
 
+      {/* Hanging Lanyard Team & Credits Section */}
+      <TeamCreditsSection id="team" variant="footer" />
+
       {/* Footer */}
       <footer className="border-t border-border bg-base py-12">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
@@ -264,6 +268,14 @@ export const LandingFooter: React.FC<LandingFooterProps> = () => {
                     className="inline-flex items-center py-2 hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     FAQ
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="#team"
+                    className="inline-flex items-center py-2 hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Team &amp; credits
                   </a>
                 </li>
                 <li>

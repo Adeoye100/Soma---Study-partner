@@ -529,3 +529,176 @@ textarea[placeholder*="List specific topics"]::placeholder {
   color: hsl(var(--muted-foreground));
   opacity: 1;
 }
+
+/* ==========================================================================
+   Somma Hanging Team Credits Badges (Kombai #56 inspired, strict monochrome)
+   ========================================================================== */
+.somma-credits-rope {
+  position: absolute;
+  top: 0;
+  left: 6%;
+  width: 88%;
+  height: 36px;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 1;
+}
+.somma-credits-rope path {
+  fill: none;
+  stroke: var(--color-border);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.somma-credits-hang {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  padding-top: 0;
+}
+
+@media (min-width: 1024px) {
+  .somma-credits-hang {
+    padding-top: var(--pin, 12px);
+  }
+}
+
+.somma-credits-pin {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  top: var(--pin, 12px);
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border: 1px solid var(--color-text-2);
+  background: var(--color-surface-3);
+}
+
+.somma-credits-pendulum {
+  position: relative;
+  width: 100%;
+  max-width: 280px;
+  padding-top: 0;
+  transform-origin: 50% 0;
+}
+
+@media (min-width: 1024px) {
+  .somma-credits-pendulum {
+    padding-top: var(--drop, 24px);
+  }
+}
+
+.somma-credits-string {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: 0;
+  width: 1px;
+  height: var(--drop, 24px);
+  margin-left: -0.5px;
+  background: var(--color-border);
+}
+
+.somma-credits-card {
+  position: relative;
+  perspective: 1000px;
+  width: 100%;
+}
+
+.somma-credits-clip {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: -11px;
+  width: 24px;
+  height: 18px;
+  margin-left: -12px;
+  border: 1px solid var(--color-border);
+  background: linear-gradient(180deg, var(--color-surface-3), var(--color-surface-1));
+}
+.somma-credits-clip::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border: 1px solid var(--color-border);
+  background: var(--color-base);
+}
+
+.somma-credits-tilt {
+  position: relative;
+  transform-style: preserve-3d;
+  transform-origin: 50% 0;
+  cursor: pointer;
+}
+
+.somma-credits-inner {
+  position: relative;
+  display: grid;
+  transform-style: preserve-3d;
+  transition: transform 680ms cubic-bezier(0.3, 1, 0.25, 0.95);
+}
+
+.somma-credits-card.is-flipped .somma-credits-inner {
+  transform: rotateY(180deg);
+}
+
+.somma-credits-face {
+  position: relative;
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  overflow: hidden;
+}
+
+.somma-credits-back {
+  transform: rotateY(180deg);
+}
+
+.somma-credits-sheen {
+  --mx: 50%;
+  --my: 50%;
+  --glow: 0;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: calc(var(--glow) * 0.45);
+  background: radial-gradient(
+    62% 48% at var(--mx) var(--my),
+    rgba(216, 203, 188, 0.26),
+    rgba(216, 203, 188, 0.06) 46%,
+    transparent 74%
+  );
+}
+
+.light .somma-credits-sheen,
+[data-theme="light"] .somma-credits-sheen {
+  background: radial-gradient(
+    62% 48% at var(--mx) var(--my),
+    rgba(30, 30, 28, 0.14),
+    rgba(30, 30, 28, 0.03) 46%,
+    transparent 74%
+  );
+}
+
+.somma-credits-monogram {
+  background-image: radial-gradient(var(--color-border) 1px, transparent 1px);
+  background-size: 14px 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .somma-credits-pendulum {
+    transform: none !important;
+  }
+  .somma-credits-inner {
+    transition: transform 180ms ease;
+  }
+}

@@ -4,7 +4,7 @@ import { Bell, ShieldCheck, X } from 'lucide-react';
 import type { DailyExamQuota } from '../services/geminiService';
 import { getUserTrustStatus, UserTrustStatus } from '../services/marketplaceApi';
 import ExamScreen from './ExamScreen';
-import InfoModal from './InfoModal';
+import InfoModal, { InfoModalTab } from './InfoModal';
 import ResultsScreen from './ResultsScreen';
 import { Question, ExamConfig, ExamResult } from '../types';
 import ProfileSettingsModal from './ProfileSettingsModal';
@@ -90,6 +90,7 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
   });
   const [showProfileSettingsModal, setShowProfileSettingsModal] = useState(false);
   const [showInfoModal, setShowInfoModal] = useState(false);
+  const [infoModalTab, setInfoModalTab] = useState<InfoModalTab>('faq');
   const [reminderPrefs, setReminderPrefs] = useState<StudyReminderPreferences | null>(() =>
     user?.id ? readCachedStudyReminder(user.id) : null
   );
@@ -428,7 +429,12 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
           onOpenMarketplace={() => setDashboardView('marketplace')}
         />
       )}
-      {showInfoModal && <InfoModal onClose={() => setShowInfoModal(false)} />}
+      {showInfoModal && (
+        <InfoModal
+          initialTab={infoModalTab}
+          onClose={() => setShowInfoModal(false)}
+        />
+      )}
       {showProfileSettingsModal && (
         <ProfileSettingsModal
           user={user}
@@ -449,7 +455,10 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
         onClearHistory={handleClearHistory}
         onLogout={onLogout}
         onOpenProfileSettings={handleOpenProfileSettings}
-        onOpenInfoModal={() => setShowInfoModal(true)}
+        onOpenInfoModal={(tab = 'faq') => {
+          setInfoModalTab(tab);
+          setShowInfoModal(true);
+        }}
       />
       {showReminderBanner && activeReminderCopy && !showReminderOnboarding && (
         <div

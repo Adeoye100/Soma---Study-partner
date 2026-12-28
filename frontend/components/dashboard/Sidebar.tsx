@@ -9,8 +9,10 @@ import {
   ChevronRight,
   LogOut,
   HelpCircle,
+  Users,
   FolderArchive
 } from 'lucide-react';
+import type { InfoModalTab } from '../InfoModal';
 import { DashboardView } from './types';
 import ThemeToggle from '../ThemeToggle';
 import AppIcon from '../AppIcon';
@@ -22,7 +24,7 @@ interface SidebarProps {
   user: User;
   onLogout: () => void;
   onOpenProfileSettings: () => void;
-  onOpenInfoModal: () => void;
+  onOpenInfoModal: (tab?: InfoModalTab) => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
 }
@@ -239,7 +241,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           <button
             type="button"
-            onClick={onOpenInfoModal}
+            onClick={() => onOpenInfoModal('credits')}
+            className="inline-flex size-8 items-center justify-center text-text-2 hover:text-text-1 hover:bg-surface-2 border border-transparent hover:border-border transition-colors duration-150 rounded-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation"
+            title="Team & Credits"
+            aria-label="Team & Credits"
+          >
+            <Users className="size-4" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenInfoModal('faq')}
             className="inline-flex size-8 items-center justify-center text-text-2 hover:text-text-1 hover:bg-surface-2 border border-transparent hover:border-border transition-colors duration-150 rounded-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation"
             title="Help & FAQ"
             aria-label="Help & FAQ"

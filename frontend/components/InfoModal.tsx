@@ -2,9 +2,13 @@ import React, { useState } from 'react';
 import { ExternalLink, Mail, X } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/brand-icons';
 import { SOMMA_LEGAL_LINKS } from '../utils/legalLinks';
+import TeamCreditsSection from './TeamCreditsSection';
+
+export type InfoModalTab = 'faq' | 'credits' | 'terms';
 
 interface InfoModalProps {
   onClose: () => void;
+  initialTab?: InfoModalTab;
 }
 
 const FAQContent: React.FC = () => (
@@ -148,8 +152,8 @@ const TermsContent: React.FC = () => (
   </div>
 );
 
-const InfoModal: React.FC<InfoModalProps> = ({ onClose }) => {
-  const [activeTab, setActiveTab] = useState<'faq' | 'terms'>('faq');
+const InfoModal: React.FC<InfoModalProps> = ({ onClose, initialTab = 'faq' }) => {
+  const [activeTab, setActiveTab] = useState<InfoModalTab>(initialTab);
 
   return (
     <div
@@ -163,12 +167,12 @@ const InfoModal: React.FC<InfoModalProps> = ({ onClose }) => {
         className="bg-card text-card-foreground border border-border rounded-none shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex justify-between items-center p-4 border-b border-border sticky top-0 bg-card/95 backdrop-blur-sm">
-          <div className="flex border border-border rounded-none p-1">
+        <div className="flex justify-between items-center p-4 border-b border-border sticky top-0 bg-card/95 backdrop-blur-sm gap-2">
+          <div className="flex flex-wrap border border-border rounded-none p-1">
             <button
               type="button"
               onClick={() => setActiveTab('faq')}
-              className={`px-4 py-1.5 text-xs font-mono uppercase tracking-wider rounded-none transition-colors ${
+              className={`px-3.5 py-1.5 text-xs font-mono uppercase tracking-wider rounded-none transition-colors ${
                 activeTab === 'faq'
                   ? 'bg-primary text-primary-foreground font-semibold'
                   : 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -178,8 +182,19 @@ const InfoModal: React.FC<InfoModalProps> = ({ onClose }) => {
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab('credits')}
+              className={`px-3.5 py-1.5 text-xs font-mono uppercase tracking-wider rounded-none transition-colors ${
+                activeTab === 'credits'
+                  ? 'bg-primary text-primary-foreground font-semibold'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+              }`}
+            >
+              Credits
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('terms')}
-              className={`px-4 py-1.5 text-xs font-mono uppercase tracking-wider rounded-none transition-colors ${
+              className={`px-3.5 py-1.5 text-xs font-mono uppercase tracking-wider rounded-none transition-colors ${
                 activeTab === 'terms'
                   ? 'bg-primary text-primary-foreground font-semibold'
                   : 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -192,14 +207,16 @@ const InfoModal: React.FC<InfoModalProps> = ({ onClose }) => {
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="inline-flex size-9 items-center justify-center rounded-none border border-transparent text-muted-foreground hover:border-border hover:bg-muted hover:text-foreground transition-colors"
+            className="inline-flex size-9 items-center justify-center rounded-none border border-transparent text-muted-foreground hover:border-border hover:bg-muted hover:text-foreground transition-colors shrink-0"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
         <div className="overflow-y-auto p-6 md:p-8 text-sm leading-relaxed">
-          {activeTab === 'faq' ? <FAQContent /> : <TermsContent />}
+          {activeTab === 'faq' && <FAQContent />}
+          {activeTab === 'credits' && <TeamCreditsSection variant="compact" />}
+          {activeTab === 'terms' && <TermsContent />}
         </div>
       </div>
     </div>

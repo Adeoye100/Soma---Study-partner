@@ -11,6 +11,13 @@ describe('InfoModal', () => {
     expect(screen.getByRole('heading', { level: 3, name: /Frequently Asked Questions/i })).toBeInTheDocument();
     expect(screen.getByText(/What is Somma\?/i)).toBeInTheDocument();
 
+    // Switch to Credits tab
+    const creditsButton = screen.getByRole('button', { name: /^Credits$/i });
+    fireEvent.click(creditsButton);
+    expect(screen.getByTestId('team-credits-compact')).toBeInTheDocument();
+    expect(screen.getAllByText('Churchill Olusumade').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Adeoye Emmanuel/).length).toBeGreaterThanOrEqual(1);
+
     // Switch to Terms & Conditions
     const termsButton = screen.getByRole('button', { name: /Terms & Conditions/i });
     fireEvent.click(termsButton);
