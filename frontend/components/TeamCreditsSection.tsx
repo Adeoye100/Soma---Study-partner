@@ -375,7 +375,7 @@ export const TeamCreditsSection: React.FC<TeamCreditsSectionProps> = ({
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 text-[10.5px] font-mono uppercase tracking-[0.14em] text-text-3">
               <span className="inline-block size-1.5 bg-text-1" aria-hidden="true" />
-              <span>Credits · The Builders</span>
+              <span>Credits · Team Faena</span>
             </div>
             <h2
               className={
@@ -384,7 +384,7 @@ export const TeamCreditsSection: React.FC<TeamCreditsSectionProps> = ({
                   : 'font-heading text-2xl sm:text-4xl font-bold text-text-1 tracking-tight leading-tight'
               }
             >
-              The people behind Somma.
+              Built by Team Faena.
             </h2>
           </div>
 
@@ -490,7 +490,7 @@ export const TeamCreditsSection: React.FC<TeamCreditsSectionProps> = ({
                             />
 
                             <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.12em] text-text-3 mb-3">
-                              <span>Somma · Team</span>
+                              <span>Faena · Somma</span>
                               <span className="text-text-2">#{member.num}</span>
                             </div>
 
@@ -638,7 +638,7 @@ export const TeamCreditsSection: React.FC<TeamCreditsSectionProps> = ({
         {/* Section Footnote */}
         {!isCompact && (
           <div className="mt-4 pt-4 border-t border-border/70 flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono uppercase tracking-[0.12em] text-text-3">
-            <span>Good work has names on it.</span>
+            <span>Team Faena · Good work has names on it.</span>
             <span>Hover to tilt · Click or tap a badge to view links</span>
           </div>
         )}

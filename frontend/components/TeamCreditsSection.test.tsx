@@ -10,7 +10,8 @@ describe('TeamCreditsSection', () => {
   it('renders all 4 builders with their roles, photos, alias, and contact links', () => {
     render(<TeamCreditsSection variant="footer" id="team" />);
 
-    expect(screen.getByText(/The people behind Somma/i)).toBeInTheDocument();
+    expect(screen.getByText(/Built by Team Faena/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Faena/i).length).toBeGreaterThanOrEqual(4);
     expect(SOMMA_CREDITS).toHaveLength(4);
 
     expect(screen.getAllByText('Churchill Olusumade').length).toBeGreaterThanOrEqual(1);
