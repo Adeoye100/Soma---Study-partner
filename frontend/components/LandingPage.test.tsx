@@ -55,6 +55,7 @@ describe('LandingPage', () => {
 
     // Semantic anchor links in header navigation
     expect(screen.getAllByRole('link', { name: /Study workflows/i }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: /^Credits$/i }).length).toBeGreaterThan(0);
 
     // Workflow section heading aligned with the 4 actual steps
     expect(

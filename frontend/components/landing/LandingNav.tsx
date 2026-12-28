@@ -11,6 +11,7 @@ const NAV_ITEMS = [
   { label: 'Features', id: 'features' },
   { label: 'Study workflows', id: 'study-workflows' },
   { label: 'FAQ', id: 'faq' },
+  { label: 'Credits', id: 'team' },
 ];
 
 export const LandingNav: React.FC = () => {
