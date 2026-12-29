@@ -27,8 +27,10 @@ describe('TeamCreditsSection', () => {
     expect(screen.getByText('ADept')).toBeInTheDocument();
     expect(screen.getAllByText('Full Stack Engineer').length).toBeGreaterThanOrEqual(1);
 
+    const churchillImg = screen.getByAltText('Churchill Olusumade portrait');
     const olamideImg = screen.getByAltText('Olamide Olorunshola portrait');
     const adeoyeImg = screen.getByAltText('Adeoye Emmanuel portrait');
+    expect(churchillImg).toHaveAttribute('src', '/Churchill.jpeg');
     expect(olamideImg).toHaveAttribute('src', '/Olamide.jpeg');
     expect(adeoyeImg).toHaveAttribute('src', '/adeoye.jpg');
 

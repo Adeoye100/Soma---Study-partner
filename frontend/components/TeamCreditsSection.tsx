@@ -11,6 +11,7 @@ export interface CreditMember {
   role: string;
   focus: string;
   photoSrc?: string;
+  photoPosition?: string;
   linkedinUrl?: string;
   whatsappUrl?: string;
   pinOffset: number;
@@ -26,6 +27,8 @@ export const SOMMA_CREDITS: CreditMember[] = [
     initials: 'CO',
     role: 'Product Manager',
     focus: 'Shapes product direction, student exam workflows, and release priorities across Somma.',
+    photoSrc: '/Churchill.jpeg',
+    photoPosition: 'center 24%',
     linkedinUrl: 'https://www.linkedin.com/in/olusunmade-churchill-475b6b457',
     pinOffset: 10,
     drop: 24,
@@ -503,6 +506,7 @@ export const TeamCreditsSection: React.FC<TeamCreditsSectionProps> = ({
                                   loading="lazy"
                                   decoding="async"
                                   className="w-full h-full object-cover object-top"
+                                  style={member.photoPosition ? { objectPosition: member.photoPosition } : undefined}
                                 />
                               ) : (
                                 <div className="somma-credits-monogram w-full h-full flex flex-col items-center justify-center p-4">
@@ -567,6 +571,7 @@ export const TeamCreditsSection: React.FC<TeamCreditsSectionProps> = ({
                                     src={member.photoSrc}
                                     alt=""
                                     className="w-full h-full object-cover object-top"
+                                    style={member.photoPosition ? { objectPosition: member.photoPosition } : undefined}
                                   />
                                 ) : (
                                   <span className="font-mono text-xs font-semibold text-text-1">
