@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import VideoBackground, {
   FALLBACK_IMAGE_SRC,
-  GIF_SRC,
+  MP4_SRC,
   SLOW_NETWORK_TIMEOUT_MS,
+  WEBM_SRC,
   shouldUseStaticFallback,
 } from './VideoBackground';
 
@@ -57,7 +58,7 @@ describe('VideoBackground', () => {
     vi.restoreAllMocks();
   });
 
-  it('loads the animated GIF over the static fallback on fast networks and fades it in on load', () => {
+  it('loads the compact video over the static fallback on fast networks and fades it in on ready', () => {
     mockMatchMedia(false);
     mockConnection({ saveData: false, effectiveType: '4g', downlink: 10 });
 
@@ -66,15 +67,17 @@ describe('VideoBackground', () => {
     const fallbackImg = screen.getByTestId('landing-bg-fallback') as HTMLImageElement;
     expect(fallbackImg).toHaveAttribute('src', FALLBACK_IMAGE_SRC);
 
-    const gifImg = screen.getByTestId('landing-bg-gif') as HTMLImageElement;
-    expect(gifImg).toHaveAttribute('src', GIF_SRC);
-    expect(gifImg.className).toContain('opacity-0');
+    const videoEl = screen.getByTestId('landing-bg-video') as HTMLVideoElement;
+    expect(videoEl.getAttribute('poster')).toBe(FALLBACK_IMAGE_SRC);
+    const sources = Array.from(videoEl.querySelectorAll('source')).map((s) => s.getAttribute('src'));
+    expect(sources).toEqual([MP4_SRC, WEBM_SRC]);
+    expect(videoEl.className).toContain('opacity-0');
 
-    fireEvent.load(gifImg);
-    expect(gifImg.className).toContain('opacity-100');
+    fireEvent.loadedData(videoEl);
+    expect(videoEl.className).toContain('opacity-100');
   });
 
-  it('falls back to the static WebP image on low-bandwidth networks without requesting the GIF', () => {
+  it('falls back to the static WebP image on low-bandwidth networks without mounting video', () => {
     mockMatchMedia(false);
 
     for (const conn of [
@@ -88,7 +91,7 @@ describe('VideoBackground', () => {
 
       const { unmount } = render(<VideoBackground />);
       expect(screen.getByTestId('landing-bg-fallback')).toHaveAttribute('src', FALLBACK_IMAGE_SRC);
-      expect(screen.queryByTestId('landing-bg-gif')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('landing-bg-video')).not.toBeInTheDocument();
       unmount();
     }
   });
@@ -100,30 +103,30 @@ describe('VideoBackground', () => {
     render(<VideoBackground />);
 
     expect(screen.getByTestId('landing-bg-fallback')).toHaveAttribute('src', FALLBACK_IMAGE_SRC);
-    expect(screen.queryByTestId('landing-bg-gif')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('landing-bg-video')).not.toBeInTheDocument();
   });
 
-  it('falls back cleanly to the static image when the GIF errors or exceeds the slow-network timeout', () => {
+  it('falls back cleanly to the static image when the video errors or exceeds the slow-network timeout', () => {
     vi.useFakeTimers();
     mockMatchMedia(false);
     mockConnection(undefined);
 
     const { unmount } = render(<VideoBackground />);
-    expect(screen.getByTestId('landing-bg-gif')).toBeInTheDocument();
+    expect(screen.getByTestId('landing-bg-video')).toBeInTheDocument();
 
     act(() => {
       vi.advanceTimersByTime(SLOW_NETWORK_TIMEOUT_MS + 100);
     });
 
-    expect(screen.queryByTestId('landing-bg-gif')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('landing-bg-video')).not.toBeInTheDocument();
     expect(screen.getByTestId('landing-bg-fallback')).toBeInTheDocument();
     unmount();
 
     render(<VideoBackground />);
-    const gifImg = screen.getByTestId('landing-bg-gif');
-    fireEvent.error(gifImg);
+    const videoEl = screen.getByTestId('landing-bg-video');
+    fireEvent.error(videoEl);
 
-    expect(screen.queryByTestId('landing-bg-gif')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('landing-bg-video')).not.toBeInTheDocument();
     expect(screen.getByTestId('landing-bg-fallback')).toBeInTheDocument();
   });
 });

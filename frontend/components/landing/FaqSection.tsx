@@ -1,9 +1,6 @@
 import React, { useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown } from 'lucide-react';
 import { useAnimeEntrance } from './useAnimeEntrance';
-
-const ease = [0.22, 1, 0.36, 1] as const;
 
 const FAQS = [
   {
@@ -53,47 +50,47 @@ export const FaqSection: React.FC = () => {
         </div>
 
         <div className="space-y-3" role="list">
-          {FAQS.map((item, i) => (
-            <div
-              key={item.q}
-              data-anime
-              role="listitem"
-              className="rounded-none border border-border bg-surface-1 overflow-hidden"
-            >
-              <button
-                type="button"
-                id={`faq-trigger-${i}`}
-                aria-expanded={openIndex === i}
-                aria-controls={`faq-panel-${i}`}
-                onClick={() => toggle(i)}
-                className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left text-sm font-semibold text-text-1 hover:bg-surface-2/60 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          {FAQS.map((item, i) => {
+            const isOpen = openIndex === i;
+            return (
+              <div
+                key={item.q}
+                data-anime
+                role="listitem"
+                className="rounded-none border border-border bg-surface-1 overflow-hidden"
               >
-                <span className="leading-snug">{item.q}</span>
-                <ChevronDown
-                  className={`size-4 shrink-0 text-text-2 transition-transform duration-200 ${openIndex === i ? 'rotate-180' : ''}`}
-                  aria-hidden="true"
-                />
-              </button>
+                <button
+                  type="button"
+                  id={`faq-trigger-${i}`}
+                  aria-expanded={isOpen}
+                  aria-controls={`faq-panel-${i}`}
+                  onClick={() => toggle(i)}
+                  className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left text-sm font-semibold text-text-1 hover:bg-surface-2/60 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                >
+                  <span className="leading-snug">{item.q}</span>
+                  <ChevronDown
+                    className={`size-4 shrink-0 text-text-2 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
 
-              <AnimatePresence initial={false}>
-                {openIndex === i && (
-                  <motion.div
-                    id={`faq-panel-${i}`}
-                    role="region"
-                    aria-labelledby={`faq-trigger-${i}`}
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.22, ease }}
-                  >
+                <div
+                  id={`faq-panel-${i}`}
+                  role="region"
+                  aria-labelledby={`faq-trigger-${i}`}
+                  aria-hidden={!isOpen}
+                  data-open={isOpen ? 'true' : 'false'}
+                  className="somma-accordion"
+                >
+                  <div className="somma-accordion-inner">
                     <p className="px-5 pb-5 pt-0 text-sm text-text-2 leading-relaxed border-t border-border">
                       <span className="block pt-4">{item.a}</span>
                     </p>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-          ))}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
     </section>

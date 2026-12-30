@@ -179,7 +179,7 @@ export const LandingNav: React.FC = () => {
               <button
                 type="button"
                 onClick={() => navigate('/dashboard')}
-                className="inline-flex items-center px-3 py-1.5 sm:px-3.5 rounded-none border border-primary bg-primary text-primary-foreground text-xs sm:text-sm font-semibold transition-all duration-150 hover:opacity-90 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex items-center px-3 py-1.5 sm:px-3.5 rounded-none border border-primary bg-primary text-primary-foreground text-xs sm:text-sm font-semibold transition-[transform,opacity] duration-150 hover:opacity-90 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Dashboard
               </button>
@@ -197,7 +197,7 @@ export const LandingNav: React.FC = () => {
                 ref={ctaBtnRef}
                 type="button"
                 onClick={handleStartFree}
-                className="inline-flex items-center px-3 py-1.5 sm:px-4 sm:py-2 rounded-none border border-primary bg-primary text-primary-foreground text-xs sm:text-sm font-semibold transition-all duration-150 hover:opacity-90 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-base"
+                className="inline-flex items-center px-3 py-1.5 sm:px-4 sm:py-2 rounded-none border border-primary bg-primary text-primary-foreground text-xs sm:text-sm font-semibold transition-[transform,opacity] duration-150 hover:opacity-90 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-base"
               >
                 Start free
               </button>
@@ -215,18 +215,18 @@ export const LandingNav: React.FC = () => {
             >
               <div className="relative size-4">
                 <span
-                  className={`absolute left-0 block h-0.5 w-4 bg-current transition-all duration-200 ease-snap ${
-                    mobileOpen ? 'top-2 rotate-45' : 'top-1'
+                  className={`absolute left-0 top-2 block h-0.5 w-4 bg-current transition-[transform,opacity] duration-200 ease-snap ${
+                    mobileOpen ? 'translate-y-0 rotate-45' : '-translate-y-1'
                   }`}
                 />
                 <span
-                  className={`absolute left-0 block h-0.5 w-4 bg-current transition-all duration-150 ${
-                    mobileOpen ? 'opacity-0 scale-x-0' : 'top-2 opacity-100'
+                  className={`absolute left-0 top-2 block h-0.5 w-4 bg-current transition-[transform,opacity] duration-150 ${
+                    mobileOpen ? 'opacity-0 scale-x-0' : 'opacity-100 scale-x-100'
                   }`}
                 />
                 <span
-                  className={`absolute left-0 block h-0.5 w-4 bg-current transition-all duration-200 ease-snap ${
-                    mobileOpen ? 'top-2 -rotate-45' : 'top-3'
+                  className={`absolute left-0 top-2 block h-0.5 w-4 bg-current transition-[transform,opacity] duration-200 ease-snap ${
+                    mobileOpen ? 'translate-y-0 -rotate-45' : 'translate-y-1'
                   }`}
                 />
               </div>
@@ -287,7 +287,7 @@ export const LandingNav: React.FC = () => {
                       setMobileOpen(false);
                       navigate('/dashboard');
                     }}
-                    className="w-full py-3.5 rounded-none border border-primary bg-primary text-primary-foreground font-semibold text-base active:scale-[0.98] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-base"
+                    className="w-full py-3.5 rounded-none border border-primary bg-primary text-primary-foreground font-semibold text-base active:scale-[0.98] transition-[transform,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-base"
                   >
                     Go to Dashboard
                   </button>
@@ -300,7 +300,7 @@ export const LandingNav: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleStartFree}
-                    className="w-full py-3.5 rounded-none border border-primary bg-primary text-primary-foreground font-semibold text-base active:scale-[0.98] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-base"
+                    className="w-full py-3.5 rounded-none border border-primary bg-primary text-primary-foreground font-semibold text-base active:scale-[0.98] transition-[transform,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-base"
                   >
                     Start free
                   </button>

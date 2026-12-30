@@ -71,6 +71,7 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
   );
   const [dashboardView, setDashboardView] = useState<DashboardView>('studio');
   const [resultsOriginView, setResultsOriginView] = useState<DashboardView>('studio');
+  const [isFreshExamCompletion, setIsFreshExamCompletion] = useState(false);
   const [questions, setQuestions] = useState<Question[]>(() =>
     initialActiveExam ? initialActiveExam.questions : []
   );
@@ -328,12 +329,14 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
     setCurrentResult(completedResult);
     setExamHistory(prev => [completedResult, ...prev.slice(0, 49)]);
     setResultsOriginView('studio');
+    setIsFreshExamCompletion(true);
     setAppState('results');
   }, [user?.id]);
 
   const handleViewHistoryResult = (result: ExamResult) => {
     setCurrentResult(result);
     setResultsOriginView('history');
+    setIsFreshExamCompletion(false);
     setAppState('results');
   };
 
@@ -348,6 +351,7 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
     setQuestions([]);
     setExamConfig(null);
     setCurrentResult(null);
+    setIsFreshExamCompletion(false);
     setDashboardView(targetView);
     setAppState('setup');
   }, []);
@@ -408,6 +412,7 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
           onRestart={handleRestart}
           onNavigate={handleResultsNavigate}
           returnView={resultsOriginView}
+          isFreshCompletion={isFreshExamCompletion}
         />
       </div>
     );

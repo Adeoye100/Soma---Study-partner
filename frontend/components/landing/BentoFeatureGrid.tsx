@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useInView } from 'framer-motion';
 import { BookOpen, PenLine, Clock, BarChart2, AlertTriangle, CheckCircle2, Shield } from 'lucide-react';
+import { AnimatedNumber } from '@/components/ui/motion-primitives';
 import { useAnimeEntrance } from './useAnimeEntrance';
 
 interface CardProps {
@@ -58,34 +59,9 @@ function SyllabusCard() {
 }
 
 function GradingCard() {
-  const [score, setScore] = useState(78);
-  const animatedOnce = useRef(false);
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref, { once: true, margin: '-40px' });
-
-  useEffect(() => {
-    if (!inView || animatedOnce.current) return;
-    animatedOnce.current = true;
-    const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-    if (prefersReduced) {
-      setScore(78);
-      return;
-    }
-
-    let frame = 0;
-    let start: number | null = null;
-    const target = 78;
-    const duration = 650;
-
-    const animate = (timestamp: number) => {
-      if (!start) start = timestamp;
-      const progress = Math.min((timestamp - start) / duration, 1);
-      setScore(Math.round(progress * target));
-      if (progress < 1) frame = requestAnimationFrame(animate);
-    };
-    frame = requestAnimationFrame(animate);
-    return () => cancelAnimationFrame(frame);
-  }, [inView]);
+  const targetScore = 78;
 
   return (
     <div ref={ref} className="p-6 sm:p-7 h-full flex flex-col gap-5">
@@ -108,22 +84,22 @@ function GradingCard() {
           <span className="text-xs text-text-2">Written response score</span>
           <span
             className="font-mono text-sm font-bold text-text-1 tabular-nums"
-            aria-label={`Score: ${score} out of 100`}
+            aria-label={`Score: ${targetScore} out of 100`}
           >
-            {score}
+            <AnimatedNumber value={inView ? targetScore : 0} durationMs={650} />
             <span className="text-text-3 font-normal">/100</span>
           </span>
         </div>
         <div
           className="h-1.5 w-full rounded-none bg-surface-3 overflow-hidden border border-border"
           role="progressbar"
-          aria-valuenow={score}
+          aria-valuenow={targetScore}
           aria-valuemin={0}
           aria-valuemax={100}
         >
           <div
-            className="h-full rounded-none bg-primary transition-all duration-300"
-            style={{ width: `${score}%` }}
+            className="h-full w-full origin-left rounded-none bg-primary transition-transform duration-500 ease-out"
+            style={{ transform: `scaleX(${inView ? targetScore / 100 : 0})` }}
           />
         </div>
         <p className="text-xs text-text-3 leading-relaxed">
@@ -168,7 +144,7 @@ function TimerCard() {
             Timed sessions &amp; optional proctoring
           </h3>
           <p className="mt-1 text-sm text-text-2 leading-relaxed">
-            Practice at real exam pace with automatic draft saving. Turn on optional browser-local proctoring when you want strict focus — zero webcam photos are uploaded.
+            Practice at real exam pace with automatic draft saving. Turn on optional browser-local proctoring when you want strict focus, with zero webcam uploads.
           </p>
         </div>
       </div>
@@ -260,14 +236,14 @@ function MasteryCard() {
                 aria-label={`${topic.label}: ${topic.pct}% (${topic.level})`}
               >
                 <div
-                  className={`h-full rounded-none transition-all duration-300 ${
+                  className={`h-full w-full origin-left rounded-none transition-transform duration-300 ${
                     isMastered
                       ? 'bg-primary'
                       : isWeak
                         ? 'bg-text-1'
                         : 'bg-text-2'
                   }`}
-                  style={{ width: `${topic.pct}%` }}
+                  style={{ transform: `scaleX(${topic.pct / 100})` }}
                 />
               </div>
             </li>

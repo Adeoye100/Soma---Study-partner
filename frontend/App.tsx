@@ -46,16 +46,18 @@ const App: React.FC = () => {
     setCurrentUser(prevUser => (prevUser ? { ...prevUser, user_metadata: { ...prevUser.user_metadata, avatar_url: newAvatarUrl } } : prevUser));
   }, []);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-screen bg-background">
-        <Loader text="Loading session..." />
-      </div>
-    );
-  }
-
   const effectiveUser = currentUser || user;
   const isAuthenticated = Boolean(session || effectiveUser);
+
+  const authGateElement = loading ? (
+    <div className="flex items-center justify-center h-screen bg-background">
+      <Loader text="Loading session..." />
+    </div>
+  ) : !isAuthenticated ? (
+    <AuthContainer />
+  ) : (
+    <Navigate to="/dashboard" />
+  );
 
   return (
     <div className="min-h-screen font-sans bg-background text-foreground">
@@ -63,22 +65,10 @@ const App: React.FC = () => {
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/verify/:shareId" element={<VerifyCredentialPage />} />
-          <Route
-            path="/login"
-            element={!isAuthenticated ? <AuthContainer /> : <Navigate to="/dashboard" />}
-          />
-          <Route
-            path="/login/*"
-            element={!isAuthenticated ? <AuthContainer /> : <Navigate to="/dashboard" />}
-          />
-          <Route
-            path="/signup"
-            element={!isAuthenticated ? <AuthContainer /> : <Navigate to="/dashboard" />}
-          />
-          <Route
-            path="/signup/*"
-            element={!isAuthenticated ? <AuthContainer /> : <Navigate to="/dashboard" />}
-          />
+          <Route path="/login" element={authGateElement} />
+          <Route path="/login/*" element={authGateElement} />
+          <Route path="/signup" element={authGateElement} />
+          <Route path="/signup/*" element={authGateElement} />
           <Route
             path="/reset-password"
             element={<Navigate to="/login" replace />}

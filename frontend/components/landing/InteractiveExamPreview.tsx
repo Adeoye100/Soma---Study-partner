@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { FileText, Clock, CheckCircle, XCircle, ExternalLink, ArrowRight } from 'lucide-react';
-import { DirectionalSlide, SlidingTabIndicator } from '@/components/ui/motion-primitives';
+import { FileText, Clock, XCircle, ExternalLink, ArrowRight } from 'lucide-react';
+import { DirectionalSlide } from '@/components/ui/motion-primitives';
 
 export type PreviewTabId = 'source' | 'session' | 'review';
 type SubjectId = 'cs' | 'biology' | 'law';
@@ -223,34 +222,68 @@ function usePrefersReducedMotion(): boolean {
   return reduced;
 }
 
+function SuccessCheckIcon({ active, className = 'size-3' }: { active: boolean; className?: string }) {
+  const pathRef = useRef<SVGPathElement | null>(null);
+
+  useEffect(() => {
+    const path = pathRef.current;
+    if (!path || typeof path.getTotalLength !== 'function') return;
+    const len = Math.ceil(path.getTotalLength()) + 1;
+    path.style.strokeDasharray = String(len);
+    path.style.strokeDashoffset = active ? String(len) : '0';
+  }, [active]);
+
+  return (
+    <span className={`t-success-check ${className}`} data-state={active ? 'in' : 'out'} aria-hidden="true">
+      <svg viewBox="0 0 20 20" fill="none" className="w-full h-full">
+        <path
+          ref={pathRef}
+          d="M4.5 10.5L8.2 14.2L15.5 6.5"
+          stroke="currentColor"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </span>
+  );
+}
+
 function DigitRoll({ value, padded = 2, reducedMotion = false }: { value: number; padded?: number; reducedMotion?: boolean }) {
   const str = value.toString().padStart(padded, '0');
-  if (reducedMotion) {
-    return (
-      <span className="inline-flex font-mono tabular-nums" style={{ fontVariantNumeric: 'tabular-nums' }}>
-        {str}
-      </span>
-    );
-  }
+  const groupRef = useRef<HTMLSpanElement | null>(null);
+  const prevStrRef = useRef<string>(str);
+
+  useEffect(() => {
+    const group = groupRef.current;
+    if (!group || reducedMotion || prevStrRef.current === str) {
+      prevStrRef.current = str;
+      return;
+    }
+    prevStrRef.current = str;
+    group.classList.remove('is-animating');
+    void group.offsetHeight;
+    group.classList.add('is-animating');
+  }, [str, reducedMotion]);
+
   return (
     <span
-      className="inline-flex font-mono tabular-nums"
-      style={{ fontVariantNumeric: 'tabular-nums' }}
+      ref={groupRef}
+      className="t-digit-group font-mono tabular-nums"
+      style={{
+        fontVariantNumeric: 'tabular-nums',
+        ['--digit-dur' as string]: '240ms',
+        ['--digit-distance' as string]: '5px',
+        ['--digit-stagger' as string]: '35ms',
+      }}
     >
       {str.split('').map((digit, i) => (
-        <span key={i} className="relative overflow-hidden inline-block w-[0.6em]">
-          <AnimatePresence mode="popLayout" initial={false}>
-            <motion.span
-              key={digit}
-              initial={{ y: '-100%', opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: '100%', opacity: 0 }}
-              transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
-              className="inline-block leading-none"
-            >
-              {digit}
-            </motion.span>
-          </AnimatePresence>
+        <span
+          key={i}
+          className="t-digit inline-block w-[0.6em] text-center leading-none"
+          data-stagger={i === str.length - 1 ? '1' : undefined}
+        >
+          {digit}
         </span>
       ))}
     </span>
@@ -290,26 +323,40 @@ function SessionTab({
   subject,
   firstOptionRef,
   onOpenReview,
+  onStartWithSubject,
 }: {
   subject: SampleSubject;
   firstOptionRef?: React.RefObject<HTMLButtonElement | null>;
   onOpenReview: () => void;
+  onStartWithSubject?: (subjectId: SubjectId) => void;
 }) {
   const reducedMotion = usePrefersReducedMotion();
   const [secondsRemaining, setSecondsRemaining] = useState(14 * 60 + 22);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
-  const [shakingId, setShakingId] = useState<string | null>(null);
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const shakeTimersRef = useRef<Record<string, number>>({});
+  const ctaTextRef = useRef<HTMLSpanElement | null>(null);
+  const ctaSwapTimerRef = useRef<number | null>(null);
 
   // Reset answer state cleanly when switching disciplines
   useEffect(() => {
     setSelectedId(null);
     setRevealed(false);
-    setShakingId(null);
     setFocusedIndex(0);
+    Object.values(shakeTimersRef.current).forEach((id) => window.clearTimeout(id));
+    shakeTimersRef.current = {};
   }, [subject.id]);
+
+  useEffect(() => {
+    return () => {
+      Object.values(shakeTimersRef.current).forEach((id) => window.clearTimeout(id));
+      if (ctaSwapTimerRef.current !== null) {
+        window.clearTimeout(ctaSwapTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (reducedMotion) return;
@@ -325,14 +372,58 @@ function SessionTab({
   const selectedOption = subject.options.find((o) => o.id === selectedId) ?? null;
   const correctOption = subject.options.find((o) => o.correct) ?? subject.options[0];
 
+  const triggerErrorShake = (optId: string, idx: number) => {
+    const btn = optionRefs.current[idx];
+    if (!btn || reducedMotion) return;
+    btn.classList.remove('is-shaking');
+    void btn.offsetWidth;
+    btn.classList.add('is-shaking');
+    const cs = getComputedStyle(document.documentElement);
+    const ms = (name: string, fb: number) => {
+      const v = parseFloat(cs.getPropertyValue(name));
+      return Number.isFinite(v) ? v : fb;
+    };
+    const shakeMs = ms('--shake-dur-a', 80) * 2 + ms('--shake-dur-b', 60) * 2;
+    if (shakeTimersRef.current[optId]) {
+      window.clearTimeout(shakeTimersRef.current[optId]);
+    }
+    shakeTimersRef.current[optId] = window.setTimeout(() => {
+      btn.classList.remove('is-shaking');
+    }, shakeMs + 20);
+  };
+
+  useEffect(() => {
+    const el = ctaTextRef.current;
+    if (!el || !revealed) return;
+    const nextLabel = selectedOption?.correct
+      ? `Test your own ${subject.label} notes free`
+      : `Practice ${subject.label} from your notes`;
+    if (reducedMotion) {
+      el.textContent = nextLabel;
+      return;
+    }
+    const dur =
+      parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--text-swap-dur')) || 200;
+    el.classList.add('is-exit');
+    if (ctaSwapTimerRef.current !== null) {
+      window.clearTimeout(ctaSwapTimerRef.current);
+    }
+    ctaSwapTimerRef.current = window.setTimeout(() => {
+      el.textContent = nextLabel;
+      el.classList.remove('is-exit');
+      el.classList.add('is-enter-start');
+      void el.offsetHeight;
+      el.classList.remove('is-enter-start');
+    }, dur);
+  }, [revealed, selectedOption?.correct, subject.label, reducedMotion]);
+
   const handleSelect = (opt: (typeof subject.options)[number], idx: number) => {
     if (revealed) return;
     setSelectedId(opt.id);
     setFocusedIndex(idx);
     setRevealed(true);
-    if (!opt.correct && !reducedMotion) {
-      setShakingId(opt.id);
-      setTimeout(() => setShakingId(null), 350);
+    if (!opt.correct) {
+      triggerErrorShake(opt.id, idx);
     }
   };
 
@@ -383,8 +474,8 @@ function SessionTab({
 
       <div className="h-1 w-full rounded-none bg-surface-3 overflow-hidden border border-border">
         <div
-          className="h-full rounded-none bg-primary transition-all duration-300"
-          style={{ width: '35%' }}
+          className="h-full w-full origin-left rounded-none bg-primary transition-transform duration-300"
+          style={{ transform: 'scaleX(0.35)' }}
         />
       </div>
 
@@ -403,21 +494,19 @@ function SessionTab({
             const isCorrectReveal = revealed && opt.correct;
             const isWrongSelected = revealed && isSelected && !opt.correct;
             const isLockedOther = revealed && !isSelected && !opt.correct;
-            const isShaking = shakingId === opt.id;
 
-            // Strictly monochrome obsidian/parchment state differentiation via border style, weight, and icons
             let optionStyle =
               'border-border bg-surface-2 hover:border-primary/60 hover:bg-surface-3 cursor-pointer active:scale-[0.99]';
             if (isCorrectReveal) {
               optionStyle = 'border-2 border-primary bg-surface-3 text-text-1 cursor-default';
             } else if (isWrongSelected) {
-              optionStyle = 'border border-dashed border-text-1 bg-surface-1 text-text-1 cursor-default';
+              optionStyle = 'is-error border border-dashed border-text-1 bg-surface-1 text-text-1 cursor-default';
             } else if (isLockedOther) {
               optionStyle = 'border-border bg-surface-2/60 text-text-2 opacity-65 cursor-default';
             }
 
             return (
-              <motion.button
+              <button
                 key={opt.id}
                 ref={(el) => {
                   optionRefs.current[idx] = el;
@@ -432,9 +521,7 @@ function SessionTab({
                 aria-disabled={revealed}
                 onClick={() => handleSelect(opt, idx)}
                 onKeyDown={(e) => handleOptionKeyDown(e, idx)}
-                animate={isShaking ? { x: [0, -5, 5, -3, 3, 0] } : { x: 0 }}
-                transition={{ duration: 0.3 }}
-                className={`w-full text-left rounded-none border px-3 py-2.5 text-xs transition-[background-color,border-color,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base ${optionStyle}`}
+                className={`t-input w-full text-left rounded-none border px-3 py-2.5 text-xs transition-[background-color,border-color,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base ${optionStyle}`}
               >
                 <div className="flex items-start gap-2.5">
                   <span className="font-mono text-[11px] text-text-3 uppercase font-semibold w-4 mt-0.5 shrink-0">
@@ -445,7 +532,7 @@ function SessionTab({
                   </span>
                   {isCorrectReveal && (
                     <span className="inline-flex items-center gap-1 shrink-0 mt-0.5 px-1.5 py-0.5 bg-primary text-primary-foreground font-mono text-[10px] font-semibold uppercase tracking-wide">
-                      <CheckCircle className="size-3" aria-label="Correct" />
+                      <SuccessCheckIcon active={isCorrectReveal} className="size-3" />
                       <span>Correct</span>
                     </span>
                   )}
@@ -456,13 +543,13 @@ function SessionTab({
                     </span>
                   )}
                 </div>
-              </motion.button>
+              </button>
             );
           })}
         </div>
       </div>
 
-      {/* Accessible live grading feedback + recovery rationale */}
+      {/* Accessible live grading feedback + direct sign-up handoff */}
       <div aria-live="polite" aria-atomic="true">
         {revealed && selectedOption && (
           <div className="rounded-none border border-border bg-surface-2 p-3 space-y-2.5">
@@ -479,22 +566,36 @@ function SessionTab({
             <p className="text-xs text-text-2 leading-relaxed">
               {subject.correctRationale}
             </p>
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border">
-              <button
-                type="button"
-                onClick={onOpenReview}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-text-1 border border-border bg-surface-1 hover:bg-surface-3 hover:border-primary/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <span>See graded review</span>
-                <ArrowRight className="size-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={handleReset}
-                className="inline-flex items-center px-3 py-2 text-xs font-medium text-text-2 hover:text-text-1 underline underline-offset-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                Reset
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
+              {onStartWithSubject && (
+                <button
+                  type="button"
+                  onClick={() => onStartWithSubject(subject.id)}
+                  data-testid="sample-handoff-cta"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-primary text-primary-foreground border border-primary hover:opacity-90 active:scale-[0.98] transition-[transform,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span ref={ctaTextRef} className="t-text-swap">
+                    Test your own {subject.label} notes free
+                  </span>
+                  <ArrowRight className="size-3.5 shrink-0" aria-hidden="true" />
+                </button>
+              )}
+              <div className="inline-flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={onOpenReview}
+                  className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-text-1 border border-border bg-surface-1 hover:bg-surface-3 hover:border-primary/60 transition-[background-color,border-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span>Graded review</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  className="inline-flex items-center px-2 py-2 text-xs font-medium text-text-2 hover:text-text-1 underline underline-offset-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Reset
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -578,12 +679,14 @@ export interface InteractiveExamPreviewProps {
   activeTab?: PreviewTabId;
   onTabChange?: (tab: PreviewTabId) => void;
   firstOptionRef?: React.RefObject<HTMLButtonElement | null>;
+  onStartWithSubject?: (subjectId: SubjectId) => void;
 }
 
 export const InteractiveExamPreview: React.FC<InteractiveExamPreviewProps> = ({
   activeTab: controlledTab,
   onTabChange,
   firstOptionRef,
+  onStartWithSubject,
 }) => {
   const [internalTab, setInternalTab] = useState<PreviewTabId>('session');
   const activeTab = controlledTab ?? internalTab;
@@ -592,6 +695,7 @@ export const InteractiveExamPreview: React.FC<InteractiveExamPreviewProps> = ({
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const subject = SUBJECTS.find((s) => s.id === subjectId) ?? SUBJECTS[0];
+  const activeTabIndex = Math.max(0, TABS.findIndex((t) => t.id === activeTab));
 
   const handleTabChange = (nextTab: PreviewTabId) => {
     if (nextTab === activeTab) return;
@@ -655,12 +759,17 @@ export const InteractiveExamPreview: React.FC<InteractiveExamPreviewProps> = ({
         </div>
       </div>
 
-      {/* Tab bar with shared spring sliding indicator and WAI-ARIA keyboard navigation */}
+      {/* Tab bar with CSS composite sliding indicator (off main thread) */}
       <div
         className="relative flex border-b border-border bg-surface-2"
         role="tablist"
         aria-label="Preview tabs"
       >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 z-0 w-1/3 bg-surface-1 border-b-2 border-primary transition-transform duration-200 ease-ui motion-reduce:transition-none"
+          style={{ transform: `translateX(${activeTabIndex * 100}%)` }}
+        />
         {TABS.map((tab, idx) => {
           const isActive = activeTab === tab.id;
           return (
@@ -678,18 +787,12 @@ export const InteractiveExamPreview: React.FC<InteractiveExamPreviewProps> = ({
               id={`tab-${tab.id}`}
               onClick={() => handleTabChange(tab.id)}
               onKeyDown={(e) => handleTabKeyDown(e, idx)}
-              className={`relative flex-1 py-2.5 px-2 text-xs font-medium whitespace-nowrap transition-[color,transform] duration-150 ease-ui active:scale-[0.98] focus-visible:outline-none focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-ring ${
+              className={`relative z-10 flex-1 py-2.5 px-2 text-xs font-medium whitespace-nowrap transition-[color,transform] duration-150 ease-ui active:scale-[0.98] focus-visible:outline-none focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-ring ${
                 isActive
                   ? 'text-text-1 font-semibold'
                   : 'text-text-2 hover:text-text-1'
               }`}
             >
-              {isActive && (
-                <SlidingTabIndicator
-                  layoutId="landing-preview-tab-indicator"
-                  className="bg-surface-1 border-b-2 border-primary"
-                />
-              )}
               <span className="relative z-10 sm:hidden">{tab.shortLabel}</span>
               <span className="relative z-10 hidden sm:inline">{tab.label}</span>
             </button>
@@ -711,6 +814,7 @@ export const InteractiveExamPreview: React.FC<InteractiveExamPreviewProps> = ({
                 subject={subject}
                 firstOptionRef={firstOptionRef}
                 onOpenReview={() => handleTabChange('review')}
+                onStartWithSubject={onStartWithSubject}
               />
             )}
             {activeTab === 'review' && <ReviewTab subject={subject} />}

@@ -82,5 +82,13 @@ describe('LandingPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /Try a sample exam/i }));
     const liveTab = screen.getAllByRole('tab', { name: /Live session/i })[0];
     expect(liveTab).toHaveAttribute('aria-selected', 'true');
+
+    // Hero proof line cites 30+ tested students
+    expect(screen.getByText(/Tested by 30\+ students/i)).toBeInTheDocument();
+
+    // Answering a sample MCQ reveals the direct sign-up handoff CTA
+    const firstRadio = screen.getAllByRole('radio')[1];
+    fireEvent.click(firstRadio);
+    expect(screen.getByTestId('sample-handoff-cta')).toHaveTextContent(/Test your own CS notes free/i);
   });
 });

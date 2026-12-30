@@ -32,6 +32,7 @@ import {
   UI_EASE_OUT,
 } from '@/components/ui/motion-primitives';
 import QuestionPinButton from './QuestionPinButton';
+import { PassingScoreCheck, ScoreSparkleBurst } from './ScoreSparkleBurst';
 import { formatPinnedAnswer } from '../services/pinnedQuestions';
 import { PublicCredentialView, proctorApi } from '../services/proctorApi';
 
@@ -47,6 +48,7 @@ interface ResultsScreenProps {
   onRestart: (result: ExamResult) => void;
   onNavigate?: (view: DashboardView, result: ExamResult) => void;
   returnView?: DashboardView;
+  isFreshCompletion?: boolean;
 }
 
 function formatShortExplanation(rawFeedback?: string, correctAnswer?: string): string {
@@ -90,6 +92,7 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({
   onRestart,
   onNavigate,
   returnView = 'studio',
+  isFreshCompletion = false,
 }) => {
     const reportRef = useRef<HTMLDivElement>(null);
     const [isDownloading, setIsDownloading] = useState(false);
@@ -385,12 +388,16 @@ main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-siz
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                            <SpotlightCard className="border border-border bg-base/60 p-4 transition-[border-color] duration-200 hover:border-primary/40">
-                                <div className="flex flex-col gap-1">
-                                    <span className="text-[11px] font-mono uppercase text-text-3">Accuracy</span>
+                            <SpotlightCard className="overflow-visible border border-border bg-base/60 p-4 transition-[border-color] duration-200 hover:border-primary/40">
+                                <div className="relative flex flex-col gap-1">
+                                    <span className="flex items-center justify-between gap-2">
+                                        <span className="text-[11px] font-mono uppercase text-text-3">Accuracy</span>
+                                        <PassingScoreCheck active={accuracy >= 70} />
+                                    </span>
                                     <p className={`text-3xl font-bold font-mono tabular-nums ${accuracy >= 70 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
                                         <AnimatedNumber value={accuracy} decimals={1} suffix="%" />
                                     </p>
+                                    <ScoreSparkleBurst active={accuracy >= 70 && isFreshCompletion} />
                                 </div>
                             </SpotlightCard>
                             <SpotlightCard className="border border-border bg-base/60 p-4 transition-[border-color] duration-200 hover:border-primary/40">

@@ -24,7 +24,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onScrollToDemo }) => {
   const primaryBtnRef = useMagneticHover<HTMLButtonElement>({ strength: 6 });
   const secondaryBtnRef = useMagneticHover<HTMLButtonElement>({ strength: 5 });
 
-  const handleStartFree = () => navigate('/login', { state: { showSignup: true } });
+  const handleStartFree = (fromSample?: string) =>
+    navigate('/login', {
+      state: fromSample ? { showSignup: true, fromSample } : { showSignup: true },
+    });
 
   const handleTrySample = () => {
     setPreviewTab('session');
@@ -88,8 +91,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onScrollToDemo }) => {
                   ref={primaryBtnRef}
                   type="button"
                   data-hero-cta
-                  onClick={handleStartFree}
-                  className="inline-flex items-center px-5 py-2.5 rounded-none border border-primary bg-primary text-primary-foreground text-sm font-semibold transition-all duration-150 hover:opacity-90 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-base"
+                  onClick={() => handleStartFree()}
+                  className="inline-flex items-center px-5 py-2.5 rounded-none border border-primary bg-primary text-primary-foreground text-sm font-semibold transition-[transform,opacity,background-color,border-color] duration-150 hover:opacity-90 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-base"
                 >
                   Start free
                 </button>
@@ -99,14 +102,14 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onScrollToDemo }) => {
                   type="button"
                   data-hero-cta
                   onClick={handleTrySample}
-                  className="inline-flex items-center px-5 py-2.5 rounded-none border border-border text-sm font-semibold text-text-1 bg-surface-1/80 backdrop-blur-sm transition-all duration-150 hover:bg-surface-2 hover:border-primary/60 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-base"
+                  className="inline-flex items-center px-5 py-2.5 rounded-none border border-border text-sm font-semibold text-text-1 bg-surface-1/80 backdrop-blur-sm transition-[transform,opacity,background-color,border-color] duration-150 hover:bg-surface-2 hover:border-primary/60 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-base"
                 >
                   Try a sample exam
                 </button>
               </div>
 
               <p className="text-xs text-text-3">
-                Free to start · No credit card required · Notes stay private
+                Free to start · No credit card required · Tested by 30+ students · Notes stay private
               </p>
             </div>
           </div>
@@ -121,6 +124,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onScrollToDemo }) => {
               activeTab={previewTab}
               onTabChange={setPreviewTab}
               firstOptionRef={firstOptionRef}
+              onStartWithSubject={(subjectId) => handleStartFree(subjectId)}
             />
           </div>
         </div>
@@ -133,19 +137,17 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onScrollToDemo }) => {
           onClick={() => setBgPaused((v) => !v)}
           aria-pressed={bgPaused}
           aria-label={bgPaused ? 'Play background animation' : 'Pause background animation'}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono text-text-2 border border-border bg-base/80 hover:text-text-1 hover:border-primary/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono text-text-2 border border-border bg-base/80 hover:text-text-1 hover:border-primary/60 transition-[color,border-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          {bgPaused ? (
-            <>
-              <Play className="size-3" aria-hidden="true" />
-              <span>Play motion</span>
-            </>
-          ) : (
-            <>
-              <Pause className="size-3" aria-hidden="true" />
-              <span>Pause motion</span>
-            </>
-          )}
+          <span className="t-icon-swap size-3" data-state={bgPaused ? 'b' : 'a'} aria-hidden="true">
+            <span className="t-icon" data-icon="a">
+              <Pause className="size-3" />
+            </span>
+            <span className="t-icon" data-icon="b">
+              <Play className="size-3" />
+            </span>
+          </span>
+          <span>{bgPaused ? 'Play motion' : 'Pause motion'}</span>
         </button>
       </div>
     </section>

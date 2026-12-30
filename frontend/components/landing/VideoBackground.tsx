@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 
+export const WEBM_SRC = '/ascii-magic-11.webm';
+export const MP4_SRC = '/ascii-magic-11.mp4';
 export const GIF_SRC = '/ascii-magic-11.gif';
 export const FALLBACK_IMAGE_SRC = '/ascii-magic-11-fallback.webp';
 export const SLOW_NETWORK_TIMEOUT_MS = 7000;
@@ -24,7 +26,7 @@ const getNetworkConnection = (nav?: Navigator): NetworkConnectionLike | undefine
 
 /**
  * Returns true when the browser requests reduced motion or reports a low-bandwidth
- * / data-saver network connection where only the lightweight static WebP should load.
+ * or data-saver connection where only the lightweight static WebP should load.
  */
 export function shouldUseStaticFallback(
   win: Window | undefined = typeof window !== 'undefined' ? window : undefined,
@@ -61,11 +63,10 @@ export function shouldUseStaticFallback(
 /**
  * VideoBackground
  *
- * Full-bleed monochrome ASCII animation behind the landing page.
- * Renders an instant lightweight WebP fallback first and cross-fades in the
- * looping GIF on normal networks. Automatically stays on the static WebP on
- * low-bandwidth networks, Data Saver mode, reduced-motion preferences, load
- * errors, or slow connections that exceed the load timeout.
+ * Monochrome ASCII motion behind the landing hero.
+ * Renders the static WebP fallback immediately, then cross-fades in a compact
+ * looping WebM/MP4 video on adequate connections. Automatically stays on the
+ * static WebP for reduced-motion, Data Saver, slow connections, or load errors.
  */
 export interface VideoBackgroundProps {
   paused?: boolean;
@@ -77,15 +78,15 @@ export const VideoBackground: React.FC<VideoBackgroundProps> = ({
   contained = false,
 }) => {
   const [useStaticOnly, setUseStaticOnly] = useState<boolean>(() => shouldUseStaticFallback());
-  const [gifLoaded, setGifLoaded] = useState<boolean>(false);
-  const [gifFailedOrSlow, setGifFailedOrSlow] = useState<boolean>(false);
+  const [mediaLoaded, setMediaLoaded] = useState<boolean>(false);
+  const [mediaFailedOrSlow, setMediaFailedOrSlow] = useState<boolean>(false);
 
   useEffect(() => {
     const syncPreference = () => {
       const staticOnly = shouldUseStaticFallback();
       setUseStaticOnly(staticOnly);
       if (staticOnly) {
-        setGifLoaded(false);
+        setMediaLoaded(false);
       }
     };
 
@@ -104,27 +105,27 @@ export const VideoBackground: React.FC<VideoBackgroundProps> = ({
   }, []);
 
   useEffect(() => {
-    if (useStaticOnly || gifLoaded || gifFailedOrSlow) {
+    if (useStaticOnly || mediaLoaded || mediaFailedOrSlow) {
       return;
     }
 
     const timer = window.setTimeout(() => {
-      setGifFailedOrSlow(true);
+      setMediaFailedOrSlow(true);
     }, SLOW_NETWORK_TIMEOUT_MS);
 
     return () => {
       window.clearTimeout(timer);
     };
-  }, [useStaticOnly, gifLoaded, gifFailedOrSlow]);
+  }, [useStaticOnly, mediaLoaded, mediaFailedOrSlow]);
 
-  const showGif = !paused && !useStaticOnly && !gifFailedOrSlow;
+  const showVideo = !paused && !useStaticOnly && !mediaFailedOrSlow;
 
   return (
     <div
       className={`${contained ? 'absolute' : 'fixed'} inset-0 z-0 pointer-events-none overflow-hidden`}
       aria-hidden="true"
     >
-      {/* Lightweight static WebP base layer for instant paint and low-bandwidth fallback */}
+      {/* Lightweight static WebP base layer for instant first paint and low-bandwidth fallback */}
       <img
         src={FALLBACK_IMAGE_SRC}
         alt=""
@@ -134,31 +135,33 @@ export const VideoBackground: React.FC<VideoBackgroundProps> = ({
         style={{ transform: 'scale(1.02)' }}
       />
 
-      {/* Animated GIF layer, mounted only on adequate connections */}
-      {showGif && (
-        <img
-          src={GIF_SRC}
-          alt=""
-          decoding="async"
-          data-testid="landing-bg-gif"
-          onLoad={() => setGifLoaded(true)}
+      {/* Compact looping MP4/WebM video layer, mounted only on adequate connections */}
+      {showVideo && (
+        <video
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="metadata"
+          poster={FALLBACK_IMAGE_SRC}
+          data-testid="landing-bg-video"
+          onLoadedData={() => setMediaLoaded(true)}
+          onCanPlay={() => setMediaLoaded(true)}
           onError={() => {
-            setGifLoaded(false);
-            setGifFailedOrSlow(true);
+            setMediaLoaded(false);
+            setMediaFailedOrSlow(true);
           }}
           className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${
-            gifLoaded ? 'opacity-100' : 'opacity-0'
+            mediaLoaded ? 'opacity-100' : 'opacity-0'
           }`}
           style={{ willChange: 'opacity', transform: 'scale(1.02)' }}
-        />
+        >
+          <source src={MP4_SRC} type="video/mp4" />
+          <source src={WEBM_SRC} type="video/webm" />
+        </video>
       )}
 
-      {/*
-        Dark-mode scrim (default):
-        - Radial fade softens the center
-        - Bottom ramp darkens beneath text sections
-        - Flat base at ~60% keeps WCAG AA contrast
-      */}
+      {/* Dark-mode scrim (default) */}
       <div
         className="dark-scrim absolute inset-0 transition-opacity duration-300"
         style={{
@@ -178,10 +181,7 @@ export const VideoBackground: React.FC<VideoBackgroundProps> = ({
         }}
       />
 
-      {/*
-        Light-mode scrim: warm parchment (#d8cbbc) overlay.
-        Activated via .light & .light-scrim and [data-theme=light] in index.css.
-      */}
+      {/* Light-mode scrim: warm parchment (#d8cbbc) overlay */}
       <div
         className="light-scrim absolute inset-0 opacity-0 transition-opacity duration-300"
         style={{

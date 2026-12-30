@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import ResultsScreen from './ResultsScreen';
+import { SPARKLE_CLEANUP_MS } from './ScoreSparkleBurst';
 import { Difficulty, ExamResult, ExamType, TimeIntensity } from '../types';
 
 vi.mock('recharts', () => ({
@@ -256,5 +257,112 @@ describe('ResultsScreen green/red cards and verified reference links', () => {
     const accuracyValue = accuracyCard?.querySelector('p');
     expect(accuracyValue?.className).toContain('text-emerald-600');
     expect(accuracyValue?.className).not.toContain('text-red-600');
+  });
+
+  it('fires the minimal sparkle burst once at >=70% on fresh completions and skips it below 70% or on history replays', () => {
+    vi.useFakeTimers();
+    const originalMatchMedia = window.matchMedia;
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    });
+
+    const buildExam = (correctCount: number): ExamResult => {
+      const questions = Array.from({ length: 10 }, (_, idx) => ({
+        id: `q-${idx + 1}`,
+        question: `Question ${idx + 1}?`,
+        options: ['A', 'B'],
+        correctAnswer: 'A',
+        topic: 'Algorithms',
+      }));
+      return {
+        examId: `exam-${correctCount}`,
+        score: correctCount * 10,
+        totalQuestions: 10,
+        timeTaken: 120,
+        config: {
+          title: 'Algorithms Check',
+          topics: 'Algorithms',
+          type: ExamType.OBJECTIVE,
+          difficulty: Difficulty.INTERMEDIATE,
+          intensity: TimeIntensity.MODERATE,
+          numQuestions: 10,
+        },
+        questions,
+        userAnswers: questions.map((_, idx) => (idx < correctCount ? 'A' : 'B')),
+        evaluations: questions.map((_, idx) => ({
+          score: idx < correctCount ? 10 : 0,
+          maxScore: 10,
+          isCorrect: idx < correctCount,
+          topic: 'Algorithms',
+          correctAnswer: 'A',
+          feedback: idx < correctCount ? 'Correct.' : 'Review A.',
+        })),
+      };
+    };
+
+    try {
+      // 1. Fresh completion at exact 70% boundary triggers sparkle burst + passing check, then cleans up
+      const { unmount: unmountPass } = render(
+        <ResultsScreen result={buildExam(7)} onRestart={vi.fn()} isFreshCompletion />
+      );
+      expect(screen.getByTestId('passing-score-check')).toBeInTheDocument();
+      expect(screen.getByTestId('score-sparkle-burst')).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(SPARKLE_CLEANUP_MS + 50);
+      });
+      expect(screen.queryByTestId('score-sparkle-burst')).not.toBeInTheDocument();
+      expect(screen.getByTestId('passing-score-check')).toBeInTheDocument();
+      unmountPass();
+
+      // 2. Fresh completion below 70% (60%) does not fire sparkle burst or passing check
+      const { unmount: unmountFail } = render(
+        <ResultsScreen result={buildExam(6)} onRestart={vi.fn()} isFreshCompletion />
+      );
+      expect(screen.queryByTestId('score-sparkle-burst')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passing-score-check')).not.toBeInTheDocument();
+      unmountFail();
+
+      // 3. History replay at 90% (isFreshCompletion=false) skips burst but keeps static passing check
+      const { unmount: unmountHistory } = render(
+        <ResultsScreen
+          result={buildExam(9)}
+          onRestart={vi.fn()}
+          returnView="history"
+          isFreshCompletion={false}
+        />
+      );
+      expect(screen.queryByTestId('score-sparkle-burst')).not.toBeInTheDocument();
+      expect(screen.getByTestId('passing-score-check')).toBeInTheDocument();
+      unmountHistory();
+
+      // 4. Reduced motion disables sparkle particles even on fresh 90% completion
+      Object.defineProperty(window, 'matchMedia', {
+        writable: true,
+        configurable: true,
+        value: vi.fn().mockImplementation((query: string) => ({
+          matches: query === '(prefers-reduced-motion: reduce)',
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        })),
+      });
+      render(<ResultsScreen result={buildExam(9)} onRestart={vi.fn()} isFreshCompletion />);
+      expect(screen.queryByTestId('score-sparkle-burst')).not.toBeInTheDocument();
+      expect(screen.getByTestId('passing-score-check')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+      Object.defineProperty(window, 'matchMedia', {
+        writable: true,
+        configurable: true,
+        value: originalMatchMedia,
+      });
+    }
   });
 });
