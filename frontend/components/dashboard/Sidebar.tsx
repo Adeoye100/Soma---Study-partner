@@ -152,12 +152,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onClick={() => onSelectView(item.id)}
                   className={`relative w-full h-9 flex items-center gap-3 px-3 text-sm font-medium transition-[color,border-color,background-color,transform] duration-150 ease-ui active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-none border touch-manipulation ${
                     isActive
-                      ? 'text-primary-foreground border-primary font-semibold'
+                      ? 'bg-primary text-primary-foreground border-primary font-semibold'
                       : 'text-text-2 hover:text-text-1 hover:bg-surface-2/70 border-transparent hover:border-border'
                   } ${collapsed ? 'justify-center px-0' : ''}`}
                   aria-current={isActive ? 'page' : undefined}
                 >
-                  {isActive && <SlidingTabIndicator layoutId="sidebar-active-indicator" />}
                   <Icon className="relative z-10 size-4 shrink-0" />
                   {!collapsed && (
                     <span className="relative z-10 truncate flex-1 text-left">{item.label}</span>
@@ -209,12 +208,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onClick={() => onSelectView(item.id)}
                   className={`relative w-full h-9 flex items-center gap-3 px-3 text-sm font-medium transition-[color,border-color,background-color,transform] duration-150 ease-ui active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-none border touch-manipulation ${
                     isActive
-                      ? 'text-primary-foreground border-primary font-semibold'
+                      ? 'bg-primary text-primary-foreground border-primary font-semibold'
                       : 'text-text-2 hover:text-text-1 hover:bg-surface-2/70 border-transparent hover:border-border'
                   } ${collapsed ? 'justify-center px-0' : ''}`}
                   aria-current={isActive ? 'page' : undefined}
                 >
-                  {isActive && <SlidingTabIndicator layoutId="sidebar-active-indicator" />}
                   <Icon className="relative z-10 size-4 shrink-0" />
                   {!collapsed && (
                     <span className="relative z-10 truncate flex-1 text-left">{item.label}</span>

@@ -573,7 +573,16 @@ main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-siz
                             <h2 className="text-sm font-mono font-semibold uppercase tracking-wider text-text-1">
                                 Answer Review
                             </h2>
-                            <div className="relative flex items-center gap-1 p-1 bg-surface-1 border border-border" role="tablist" aria-label="Filter reviewed questions">
+                            <div className="relative grid grid-cols-3 p-1 bg-surface-1 border border-border" role="tablist" aria-label="Filter reviewed questions">
+                                <span
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute inset-y-1 left-1 z-0 w-[calc(33.333%-2.67px)] bg-primary transition-transform duration-200 ease-ui motion-reduce:transition-none"
+                                    style={{
+                                        transform: `translateX(${
+                                            reviewFilter === 'all' ? 0 : reviewFilter === 'incorrect' ? 100 : 200
+                                        }%)`,
+                                    }}
+                                />
                                 {(
                                     [
                                         { id: 'all', label: `All (${questions.length})` },
@@ -589,14 +598,13 @@ main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-siz
                                             role="tab"
                                             aria-selected={active}
                                             onClick={() => setReviewFilter(tab.id)}
-                                            className={`relative inline-flex h-8 items-center rounded-none px-3 text-xs font-medium tabular-nums transition-[color,transform] duration-150 ease-ui active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                                            className={`relative z-10 inline-flex h-8 items-center justify-center rounded-none px-3 text-xs font-medium tabular-nums transition-[color,transform] duration-150 ease-ui active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                                                 active
                                                     ? 'text-primary-foreground font-semibold'
                                                     : 'text-text-2 hover:text-text-1'
                                             }`}
                                         >
-                                            {active && <SlidingTabIndicator layoutId="results-filter-tab" />}
-                                            <span className="relative z-10">{tab.label}</span>
+                                            <span className="relative z-10 whitespace-nowrap">{tab.label}</span>
                                         </button>
                                     );
                                 })}
@@ -675,16 +683,12 @@ main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-siz
                                                         </div>
                                                     </div>
 
-                                                    <AnimatePresence initial={false}>
-                                                        {!isCollapsed && (
-                                                            <motion.div
-                                                                key={`result-body-${i}`}
-                                                                initial={{ opacity: 0, height: 0 }}
-                                                                animate={{ opacity: 1, height: 'auto' }}
-                                                                exit={{ opacity: 0, height: 0 }}
-                                                                transition={{ duration: 0.2, ease: UI_EASE_OUT }}
-                                                                className="overflow-hidden space-y-2.5"
-                                                            >
+                                                    <div
+                                                        data-open={!isCollapsed ? 'true' : 'false'}
+                                                        aria-hidden={isCollapsed}
+                                                        className="somma-accordion"
+                                                    >
+                                                        <div className="somma-accordion-inner space-y-2.5">
                                                                 <div className="space-y-1 text-xs sm:text-sm">
                                                                     {isCorrect ? (
                                                                         <p className="text-card-foreground">
@@ -749,9 +753,8 @@ main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-siz
                                                                         </div>
                                                                     </div>
                                                                 )}
-                                                            </motion.div>
-                                                        )}
-                                                    </AnimatePresence>
+                                                        </div>
+                                                    </div>
                                                 </div>
                                             </div>
                                         </motion.article>

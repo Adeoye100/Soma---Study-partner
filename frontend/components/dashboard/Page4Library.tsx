@@ -219,13 +219,12 @@ export const Page4Library: React.FC<Page4LibraryProps> = ({ userId }) => {
                   type="button"
                   onClick={() => setSelectedCategory(cat)}
                   aria-pressed={isSelected}
-                  className={`relative inline-flex h-8 items-center rounded-none border px-3 text-xs font-medium transition-[color,border-color,transform] duration-150 ease-ui active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation ${
+                  className={`relative inline-flex h-8 items-center rounded-none border px-3 text-xs font-medium transition-[background-color,color,border-color,transform] duration-150 ease-ui active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation ${
                     isSelected
-                      ? 'text-primary-foreground border-primary font-semibold'
+                      ? 'bg-primary text-primary-foreground border-primary font-semibold'
                       : 'bg-surface-1 text-text-2 border-border hover:border-foreground/40 hover:text-text-1'
                   }`}
                 >
-                  {isSelected && <SlidingTabIndicator layoutId="vault-category-pill" />}
                   <span className="relative z-10">{cat}</span>
                 </button>
               );

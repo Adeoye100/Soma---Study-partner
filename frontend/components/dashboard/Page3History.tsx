@@ -206,33 +206,36 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
           </h2>
         </div>
 
-        {/* Tab Toggle Buttons with shared sliding indicator */}
-        <div className="relative flex items-center gap-1 p-1 bg-surface-2 border border-border" role="group" aria-label="Archive sections">
+        {/* Tab Toggle Buttons with CSS composite sliding indicator */}
+        <div className="relative grid grid-cols-2 p-1 bg-surface-2 border border-border" role="group" aria-label="Archive sections">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-1 left-1 z-0 w-[calc(50%-4px)] bg-primary transition-transform duration-200 ease-ui motion-reduce:transition-none"
+            style={{ transform: `translateX(${activeTab === 'files' ? '100%' : '0%'})` }}
+          />
           <button
             type="button"
             aria-pressed={activeTab === 'exams'}
             onClick={() => handleTabSelect('exams')}
-            className={`relative inline-flex h-8 items-center rounded-none px-3 text-xs font-medium transition-[color,transform] duration-150 ease-ui active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation ${
+            className={`relative z-10 inline-flex h-8 items-center justify-center rounded-none px-3 text-xs font-medium transition-[color,transform] duration-150 ease-ui active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation ${
               activeTab === 'exams'
                 ? 'text-primary-foreground font-semibold'
                 : 'text-text-2 hover:text-text-1'
             }`}
           >
-            {activeTab === 'exams' && <SlidingTabIndicator layoutId="history-archive-tab" />}
-            <span className="relative z-10">Exam Sessions ({history.length})</span>
+            <span className="relative z-10 whitespace-nowrap">Exam Sessions ({history.length})</span>
           </button>
           <button
             type="button"
             aria-pressed={activeTab === 'files'}
             onClick={() => handleTabSelect('files')}
-            className={`relative inline-flex h-8 items-center rounded-none px-3 text-xs font-medium transition-[color,transform] duration-150 ease-ui active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation ${
+            className={`relative z-10 inline-flex h-8 items-center justify-center rounded-none px-3 text-xs font-medium transition-[color,transform] duration-150 ease-ui active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation ${
               activeTab === 'files'
                 ? 'text-primary-foreground font-semibold'
                 : 'text-text-2 hover:text-text-1'
             }`}
           >
-            {activeTab === 'files' && <SlidingTabIndicator layoutId="history-archive-tab" />}
-            <span className="relative z-10">Uploaded Materials ({uploadedFiles.length})</span>
+            <span className="relative z-10 whitespace-nowrap">Uploaded Materials ({uploadedFiles.length})</span>
           </button>
         </div>
       </div>
@@ -417,45 +420,40 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
                         </div>
                       </div>
 
-                      <AnimatePresence initial={false}>
-                        {isExpanded && (
-                          <motion.div
-                            key={`${key}-details`}
-                            initial={{ opacity: 0, height: 0 }}
-                            animate={{ opacity: 1, height: 'auto' }}
-                            exit={{ opacity: 0, height: 0 }}
-                            transition={{ duration: 0.22, ease: UI_EASE_OUT }}
-                            className="overflow-hidden"
-                          >
-                            <div className="pt-3 border-t border-border grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                              <div>
-                                <p className="text-[10px] font-mono uppercase text-text-3">Format</p>
-                                <p className="text-text-1 font-medium capitalize mt-0.5">
-                                  {exam.config?.type || 'Objective'}
-                                </p>
-                              </div>
-                              <div>
-                                <p className="text-[10px] font-mono uppercase text-text-3">Difficulty</p>
-                                <p className="text-text-1 font-medium capitalize mt-0.5">
-                                  {exam.config?.difficulty || 'Intermediate'}
-                                </p>
-                              </div>
-                              <div>
-                                <p className="text-[10px] font-mono uppercase text-text-3">Score Breakdown</p>
-                                <p className="text-text-1 font-mono tabular-nums mt-0.5">
-                                  {correctAnswers !== null ? `${correctAnswers}/${exam.totalQuestions} correct` : `${Math.round(exam.score)}%`}
-                                </p>
-                              </div>
-                              <div>
-                                <p className="text-[10px] font-mono uppercase text-text-3">Topics</p>
-                                <p className="text-text-2 truncate mt-0.5">
-                                  {exam.config?.topics || 'General review'}
-                                </p>
-                              </div>
+                      <div
+                        data-open={isExpanded ? 'true' : 'false'}
+                        aria-hidden={!isExpanded}
+                        className="somma-accordion"
+                      >
+                        <div className="somma-accordion-inner">
+                          <div className="pt-3 border-t border-border grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                            <div>
+                              <p className="text-[10px] font-mono uppercase text-text-3">Format</p>
+                              <p className="text-text-1 font-medium capitalize mt-0.5">
+                                {exam.config?.type || 'Objective'}
+                              </p>
                             </div>
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
+                            <div>
+                              <p className="text-[10px] font-mono uppercase text-text-3">Difficulty</p>
+                              <p className="text-text-1 font-medium capitalize mt-0.5">
+                                {exam.config?.difficulty || 'Intermediate'}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] font-mono uppercase text-text-3">Score Breakdown</p>
+                              <p className="text-text-1 font-mono tabular-nums mt-0.5">
+                                {correctAnswers !== null ? `${correctAnswers}/${exam.totalQuestions} correct` : `${Math.round(exam.score)}%`}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] font-mono uppercase text-text-3">Topics</p>
+                              <p className="text-text-2 truncate mt-0.5">
+                                {exam.config?.topics || 'General review'}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
                     </motion.div>
                   );
                 })

@@ -20,6 +20,46 @@ import {
   type PersistedActiveExam,
 } from '../utils/activeExamStore';
 
+const PopInDigits: React.FC<{ value: string; className?: string }> = ({ value, className = '' }) => {
+  const groupRef = useRef<HTMLSpanElement | null>(null);
+  const prevRef = useRef<string>(value);
+
+  useEffect(() => {
+    const group = groupRef.current;
+    if (!group || prevRef.current === value) {
+      prevRef.current = value;
+      return;
+    }
+    prevRef.current = value;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+    group.classList.remove('is-animating');
+    void group.offsetHeight;
+    group.classList.add('is-animating');
+  }, [value]);
+
+  return (
+    <span
+      ref={groupRef}
+      className={`t-digit-group tabular-nums ${className}`}
+      style={{
+        ['--digit-dur' as string]: '220ms',
+        ['--digit-distance' as string]: '5px',
+        ['--digit-stagger' as string]: '30ms',
+      }}
+    >
+      {value.split('').map((ch, idx) => (
+        <span
+          key={idx}
+          className="t-digit"
+          data-stagger={idx === value.length - 1 ? '1' : undefined}
+        >
+          {ch}
+        </span>
+      ))}
+    </span>
+  );
+};
+
 interface ExamScreenProps {
   userId?: string;
   initialSession?: PersistedActiveExam | null;
@@ -387,13 +427,19 @@ const ExamScreen: React.FC<ExamScreenProps> = ({
 
           <div className="flex items-center gap-3 shrink-0">
             <span className="text-xs font-mono tabular-nums text-text-2">
-              {currentQuestionIndex + 1}/{questions.length}
+              <PopInDigits value={String(currentQuestionIndex + 1)} />/{questions.length}
             </span>
             <div
-              className="px-2.5 py-1 border border-border bg-surface-1 text-sm sm:text-base font-mono font-semibold tabular-nums text-text-1"
+              className={`px-2.5 py-1 border text-sm sm:text-base font-mono font-semibold tabular-nums transition-colors duration-200 ${
+                timeLeft <= 60
+                  ? 'border-destructive/70 bg-destructive/10 text-destructive'
+                  : 'border-border bg-surface-1 text-text-1'
+              }`}
               role="timer"
             >
-              {minutes.toString().padStart(2, '0')}:{seconds.toString().padStart(2, '0')}
+              <PopInDigits value={minutes.toString().padStart(2, '0')} />
+              <span>:</span>
+              <PopInDigits value={seconds.toString().padStart(2, '0')} />
             </div>
           </div>
         </div>
@@ -414,7 +460,7 @@ const ExamScreen: React.FC<ExamScreenProps> = ({
           >
             <p className="text-text-1">
               <span className="font-mono font-semibold text-destructive">[WARNING]</span>{' '}
-              Time expired while you were away. Your answers were preserved — submit your exam now.
+              Time expired while you were away. Your answers were preserved. Submit your exam now.
             </p>
             <Button
               size="sm"

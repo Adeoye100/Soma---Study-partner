@@ -27,6 +27,7 @@ import {
 } from '../../services/proctorApi';
 import FaceEnrollmentModal from '../proctoring/FaceEnrollmentModal';
 import PreExamCheckModal from '../proctoring/PreExamCheckModal';
+import { PassingScoreCheck } from '../ScoreSparkleBurst';
 import { extractDocumentWithMeta } from '../../utils/extractText';
 import { humanizeError } from '../../utils/errorMessages';
 import { hydrateMaterialContent, saveBrowserMaterial } from '../../utils/browserMaterialStore';
@@ -208,6 +209,36 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
   const launchBtnRef = useMagneticHover<HTMLButtonElement>({ strength: 5 });
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractingFileName, setExtractingFileName] = useState<string | null>(null);
+  const [lastExtractedName, setLastExtractedName] = useState<string | null>(null);
+  const promptCardRef = useRef<HTMLDivElement | null>(null);
+  const shakeTimerRef = useRef<number | null>(null);
+  const extractToastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
+      if (extractToastTimerRef.current !== null) window.clearTimeout(extractToastTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const card = promptCardRef.current;
+    if (!errorMessage || !card) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+    card.classList.remove('is-shaking');
+    void card.offsetWidth;
+    card.classList.add('is-shaking');
+    const cs = getComputedStyle(document.documentElement);
+    const ms = (name: string, fb: number) => {
+      const v = parseFloat(cs.getPropertyValue(name));
+      return Number.isFinite(v) ? v : fb;
+    };
+    const shakeMs = ms('--shake-dur-a', 80) * 2 + ms('--shake-dur-b', 60) * 2;
+    if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
+    shakeTimerRef.current = window.setTimeout(() => {
+      card.classList.remove('is-shaking');
+    }, shakeMs + 20);
+  }, [errorMessage]);
   const [dailyQuota, setDailyQuota] = useState<DailyExamQuota | null>(null);
   const [courseCode, setCourseCode] = useState<string>(() =>
     extractCourseCodeFromText(initialMaterial?.name)
@@ -465,6 +496,19 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
       setErrorMessage(errors.join(' '));
     } else {
       setErrorMessage(null);
+      if (newMaterials.length > 0) {
+        const label =
+          newMaterials.length === 1
+            ? newMaterials[0].name
+            : `${newMaterials.length} files`;
+        setLastExtractedName(label);
+        if (extractToastTimerRef.current !== null) {
+          window.clearTimeout(extractToastTimerRef.current);
+        }
+        extractToastTimerRef.current = window.setTimeout(() => {
+          setLastExtractedName(null);
+        }, 2800);
+      }
     }
 
     setMaterials(prev => {
@@ -620,10 +664,13 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
 
       {/* Conversational AI Prompt / Study Launcher Card */}
       <div
-        className={`relative w-full rounded-none bg-surface-1 border transition-[border-color,background-color,transform] duration-200 ease-ui p-4 sm:p-5 ${
+        ref={promptCardRef}
+        className={`t-input relative w-full rounded-none bg-surface-1 border transition-[border-color,background-color,transform] duration-200 ease-ui p-4 sm:p-5 ${
           isDragging
             ? 'border-primary bg-surface-2 scale-[1.01]'
-            : 'border-border'
+            : errorMessage
+              ? 'is-error border-red-800/80'
+              : 'border-border'
         }`}
         onDragOver={(e) => {
           e.preventDefault();
@@ -800,7 +847,14 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                         : `Attach study files (${maxFileSizeMb} MB max each)`
                 }
               >
-                {isExtracting ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <Upload className="size-3.5" aria-hidden="true" />}
+                <span className="t-icon-swap size-3.5" data-state={isExtracting ? 'b' : 'a'} aria-hidden="true">
+                  <span className="t-icon" data-icon="a">
+                    <Upload className="size-3.5" />
+                  </span>
+                  <span className="t-icon" data-icon="b">
+                    <LoaderCircle className="size-3.5 animate-spin" />
+                  </span>
+                </span>
                 <span>
                   {isExtracting
                     ? 'Extracting…'
@@ -822,7 +876,10 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
               >
                 <SlidersHorizontal className="size-3.5" aria-hidden="true" />
                 <span>Settings</span>
-                {showConfig ? <ChevronUp className="size-3" aria-hidden="true" /> : <ChevronDown className="size-3" aria-hidden="true" />}
+                <ChevronDown
+                  className={`size-3 transition-transform duration-200 ease-ui ${showConfig ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
               </button>
 
               <button
@@ -836,11 +893,14 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                 }`}
                 title="Turn optional in-browser face proctoring on or off"
               >
-                {proctoringEnabled ? (
-                  <ShieldCheck className="size-3.5" aria-hidden="true" />
-                ) : (
-                  <ShieldOff className="size-3.5" aria-hidden="true" />
-                )}
+                <span className="t-icon-swap size-3.5" data-state={proctoringEnabled ? 'b' : 'a'} aria-hidden="true">
+                  <span className="t-icon" data-icon="a">
+                    <ShieldOff className="size-3.5" />
+                  </span>
+                  <span className="t-icon" data-icon="b">
+                    <ShieldCheck className="size-3.5" />
+                  </span>
+                </span>
                 <span>Proctoring: {proctoringEnabled ? 'On' : 'Off'}</span>
               </button>
             </div>
@@ -849,6 +909,18 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
               <div className="w-full flex items-center gap-2 text-[11px] font-mono text-text-3" role="status" aria-live="polite">
                 <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
                 <span>Extracting {extractingFileName || 'file'}…</span>
+              </div>
+            )}
+
+            {!isExtracting && lastExtractedName && (
+              <div
+                data-testid="studio-upload-verified"
+                className="w-full flex items-center gap-1.5 text-[11px] font-mono text-emerald-600 dark:text-emerald-400"
+                role="status"
+                aria-live="polite"
+              >
+                <PassingScoreCheck active />
+                <span className="truncate">Ready: {lastExtractedName}</span>
               </div>
             )}
 
@@ -980,18 +1052,14 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
           )}
         </form>
 
-        {/* Detailed Configuration Accordion (interruptible expand/collapse) */}
-        <AnimatePresence initial={false}>
-          {showConfig && (
-            <motion.div
-              key="studio-config-panel"
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.22, ease: UI_EASE_OUT }}
-              className="overflow-hidden"
-            >
-              <div className="mt-4 pt-4 border-t border-border grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+        {/* Detailed Configuration Accordion (CSS grid-rows, zero height:auto layout thrash) */}
+        <div
+          data-open={showConfig ? 'true' : 'false'}
+          aria-hidden={!showConfig}
+          className="somma-accordion"
+        >
+          <div className="somma-accordion-inner">
+            <div className="mt-4 pt-4 border-t border-border grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
             {/* Exam Format */}
             <div className="flex flex-col gap-1.5">
               <label htmlFor="studio-exam-format" className="text-text-3 uppercase tracking-wider font-mono text-[10px]">
@@ -1061,9 +1129,8 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
               </select>
             </div>
           </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+          </div>
+        </div>
       </div>
 
       {/* Error Banner */}
