@@ -77,7 +77,18 @@ export const getDailyExamQuota = async (): Promise<DailyExamQuota | null> => {
 /**
  * Generate exam questions by calling the backend API
  */
-export const generateExam = async (config: ExamConfig, materials: Material[]): Promise<Question[]> => {
+export interface GeneratedExamMetadata {
+  title?: string;
+  courseCode?: string | null;
+  courseTitle?: string;
+  topics?: string[];
+}
+
+export const generateExam = async (
+  config: ExamConfig,
+  materials: Material[],
+  onExamMeta?: (meta: GeneratedExamMetadata) => void
+): Promise<Question[]> => {
   const token = await getAuthToken();
   const deviceToken = await getOrCreateDeviceToken();
 
@@ -164,6 +175,14 @@ export const generateExam = async (config: ExamConfig, materials: Material[]): P
 
   const data = await response.json();
   const examId = data?.exam?.id;
+  if (onExamMeta && data?.exam) {
+    onExamMeta({
+      title: typeof data.exam.title === 'string' ? data.exam.title : undefined,
+      courseCode: typeof data.exam.courseCode === 'string' ? data.exam.courseCode : null,
+      courseTitle: typeof data.exam.courseTitle === 'string' ? data.exam.courseTitle : undefined,
+      topics: Array.isArray(data.exam.topics) ? data.exam.topics : undefined,
+    });
+  }
   return (data.questions || []).map((q: Question) => (examId ? { ...q, examId } : q));
 };
 

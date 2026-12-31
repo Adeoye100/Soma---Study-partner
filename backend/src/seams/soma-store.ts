@@ -132,6 +132,12 @@ export interface SomaStore {
     metadata?: Record<string, any>
   ): Promise<void>;
 
+  updateExamMetadata?(
+    id: string,
+    userId: string,
+    patch: Partial<Pick<ExamRow, 'title' | 'description' | 'course_code' | 'course_title' | 'topics'>>
+  ): Promise<void>;
+
   deleteExam(id: string, userId: string): Promise<void>;
 
   // ── Questions ──────────────────────────────────────────────────────────────

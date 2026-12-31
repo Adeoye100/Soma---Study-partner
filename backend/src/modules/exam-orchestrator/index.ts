@@ -28,6 +28,7 @@ import {
   Page,
 } from '@/seams/soma-store';
 import { detectPromptInjection, isFillInGapExactMatch } from '@/services/geminiService';
+import { detectAuthoritativeExamMetadata } from '@/services/courseMetadataDetector';
 
 function condenseShortText(raw: string, maxChars = 220): string {
   const cleaned = String(raw || '')
@@ -111,7 +112,7 @@ export interface GenerateInput {
 }
 
 export interface GenerateOutput {
-  exam: Pick<ExamRow, 'id' | 'title' | 'description' | 'type' | 'difficulty' | 'num_questions' | 'time_limit' | 'created_at'>;
+  exam: Pick<ExamRow, 'id' | 'title' | 'description' | 'type' | 'difficulty' | 'num_questions' | 'time_limit' | 'course_code' | 'course_title' | 'topics' | 'created_at'>;
   questions: Array<Pick<QuestionRow, 'id' | 'question_text' | 'question_type' | 'options' | 'difficulty' | 'topic' | 'order_index' | 'points'>>;
 }
 
@@ -288,18 +289,52 @@ export class ExamOrchestrator {
       throw err;
     }
 
-    // 5. Mark completed
+    // 5. Authoritative metadata detection for shared community exams
+    //    (prevents ambiguous or deceptive user-supplied titles / course codes)
+    let finalTitle = exam.title;
+    let finalCourseCode = exam.course_code ?? null;
+    let finalCourseTitle = exam.course_title ?? exam.title;
+    let finalTopics = Array.isArray(exam.topics) ? exam.topics : cleanTopics;
+    let finalDescription = exam.description;
+
+    if (input.isPublic === true) {
+      const detected = detectAuthoritativeExamMetadata({
+        materials: input.materials,
+        generatedQuestions,
+        fallbackTopics: input.topics,
+      });
+      finalTitle = detected.courseTitle;
+      finalCourseCode = detected.courseCode;
+      finalCourseTitle = detected.courseTitle;
+      finalTopics = detected.topics;
+      finalDescription = `Exam covering ${detected.topics.length || cleanTopics.length || 1} topic(s)`;
+
+      if (this.store.updateExamMetadata) {
+        await this.store.updateExamMetadata(exam.id, input.userId, {
+          title: finalTitle,
+          description: finalDescription,
+          course_code: finalCourseCode,
+          course_title: finalCourseTitle,
+          topics: finalTopics,
+        });
+      }
+    }
+
+    // 6. Mark completed
     await this.store.updateExamStatus(exam.id, input.userId, 'completed');
 
     return {
       exam: {
         id: exam.id,
-        title: exam.title,
-        description: exam.description,
+        title: finalTitle,
+        description: finalDescription,
         type: exam.type,
         difficulty: exam.difficulty,
         num_questions: exam.num_questions,
         time_limit: exam.time_limit,
+        course_code: finalCourseCode,
+        course_title: finalCourseTitle,
+        topics: finalTopics,
         created_at: exam.created_at,
       },
       questions: savedQuestions.map(q => ({

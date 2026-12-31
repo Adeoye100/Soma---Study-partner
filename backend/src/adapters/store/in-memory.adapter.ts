@@ -137,6 +137,16 @@ export class InMemoryStoreAdapter implements SomaStore {
     this.exams.set(id, { ...row, status, ...(metadata ? { metadata } : {}), updated_at: now() });
   }
 
+  async updateExamMetadata(
+    id: string,
+    userId: string,
+    patch: Partial<Pick<ExamRow, 'title' | 'description' | 'course_code' | 'course_title' | 'topics'>>
+  ): Promise<void> {
+    const row = this.exams.get(id);
+    if (!row || row.user_id !== userId) return;
+    this.exams.set(id, { ...row, ...patch, updated_at: now() });
+  }
+
   async deleteExam(id: string, userId: string): Promise<void> {
     const row = this.exams.get(id);
     if (!row || row.user_id !== userId) return;

@@ -111,6 +111,41 @@ export class SupabaseStoreAdapter implements SomaStore {
     await cacheService.invalidateExamCache(id);
   }
 
+  async updateExamMetadata(
+    id: string,
+    userId: string,
+    patch: Partial<Pick<ExamRow, 'title' | 'description' | 'course_code' | 'course_title' | 'topics'>>
+  ): Promise<void> {
+    if (!userId) throw new DatabaseError('Owner userId is required to update exam metadata');
+    const updates: Record<string, any> = { updated_at: new Date().toISOString() };
+    if (typeof patch.title === 'string') updates.title = patch.title;
+    if (typeof patch.description === 'string') updates.description = patch.description;
+    if (patch.course_code !== undefined) updates.course_code = patch.course_code;
+    if (patch.course_title !== undefined) updates.course_title = patch.course_title;
+    if (Array.isArray(patch.topics)) updates.topics = patch.topics;
+
+    let { error } = await this.db
+      .from('exams')
+      .update(updates)
+      .eq('id', id)
+      .eq('user_id', userId);
+
+    if (error && /(course_code|course_title|topics)/i.test(error.message || '')) {
+      const coreUpdates: Record<string, any> = { updated_at: updates.updated_at };
+      if (typeof patch.title === 'string') coreUpdates.title = patch.title;
+      if (typeof patch.description === 'string') coreUpdates.description = patch.description;
+      const retry = await this.db
+        .from('exams')
+        .update(coreUpdates)
+        .eq('id', id)
+        .eq('user_id', userId);
+      error = retry.error;
+    }
+
+    if (error) throw new DatabaseError(`Failed to update exam metadata: ${error.message}`, { error });
+    await cacheService.invalidateExamCache(id);
+  }
+
   async deleteExam(id: string, userId: string): Promise<void> {
     if (!userId) throw new DatabaseError('Owner userId is required to delete exam');
     const ownedExam = await this.getExam(id, userId);

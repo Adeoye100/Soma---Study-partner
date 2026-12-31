@@ -115,13 +115,29 @@ export const Page5Marketplace: React.FC<Page5MarketplaceProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <span className="inline-flex h-9 items-center px-3 border border-border bg-surface-1 text-xs font-mono text-text-2 tabular-nums">
-            {total} {total === 1 ? 'exam' : 'exams'} available
-          </span>
+          {isLoading ? (
+            <span
+              data-testid="marketplace-total-skeleton"
+              role="status"
+              aria-busy="true"
+              aria-label="Loading available exams"
+              className="inline-flex h-9 w-36 items-center px-3 border border-border bg-surface-1"
+            >
+              <span className="somma-skeleton block h-3 w-full" aria-hidden="true" />
+            </span>
+          ) : (
+            <span
+              data-testid="marketplace-total-count"
+              className="inline-flex h-9 items-center px-3 border border-border bg-surface-1 text-xs font-mono text-text-2 tabular-nums"
+            >
+              {total} {total === 1 ? 'exam' : 'exams'} available
+            </span>
+          )}
           <button
             type="button"
             onClick={() => void loadExams()}
-            className="inline-flex size-9 items-center justify-center rounded-none border border-border bg-surface-1 text-text-2 hover:text-text-1 hover:bg-surface-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            disabled={isLoading}
+            className="inline-flex size-9 items-center justify-center rounded-none border border-border bg-surface-1 text-text-2 hover:text-text-1 hover:bg-surface-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
             aria-label="Refresh marketplace"
             title="Refresh marketplace"
           >
@@ -209,18 +225,47 @@ export const Page5Marketplace: React.FC<Page5MarketplaceProps> = ({
 
       {/* Catalog Grid */}
       {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div
+          data-testid="marketplace-loading-skeleton"
+          role="status"
+          aria-busy="true"
+          aria-label="Loading community exams"
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+        >
           {Array.from({ length: 6 }).map((_, idx) => (
             <div
               key={idx}
-              className="h-52 border border-border bg-surface-1/70 animate-pulse p-4 flex flex-col justify-between"
+              className="border border-border bg-surface-1 p-5 flex flex-col justify-between gap-4 min-h-[248px]"
             >
-              <div className="space-y-2.5">
-                <div className="h-4 w-20 bg-surface-3" />
-                <div className="h-5 w-3/4 bg-surface-3" />
-                <div className="h-3 w-full bg-surface-2" />
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <div className="somma-skeleton h-5 w-16" />
+                    <div className="somma-skeleton h-5 w-20" />
+                  </div>
+                  <div className="somma-skeleton h-3.5 w-12" />
+                </div>
+                <div className="space-y-2">
+                  <div className="somma-skeleton h-4 w-11/12" />
+                  <div className="somma-skeleton h-4 w-2/3" />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <div className="somma-skeleton h-5 w-20" />
+                  <div className="somma-skeleton h-5 w-24" />
+                </div>
+                <div className="flex items-center gap-3 pt-0.5">
+                  <div className="somma-skeleton h-3 w-12" />
+                  <div className="somma-skeleton h-3 w-10" />
+                  <div className="somma-skeleton h-3 w-16" />
+                </div>
               </div>
-              <div className="h-9 w-full bg-surface-3" />
+              <div className="flex flex-col gap-3 pt-3.5 border-t border-border">
+                <div className="flex items-center gap-2">
+                  <div className="somma-skeleton size-6 shrink-0" />
+                  <div className="somma-skeleton h-3.5 w-28" />
+                </div>
+                <div className="somma-skeleton h-9 w-full" />
+              </div>
             </div>
           ))}
         </div>

@@ -240,9 +240,13 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
     }, shakeMs + 20);
   }, [errorMessage]);
   const [dailyQuota, setDailyQuota] = useState<DailyExamQuota | null>(null);
-  const [courseCode, setCourseCode] = useState<string>(() =>
-    extractCourseCodeFromText(initialMaterial?.name)
-  );
+  const detectedCourseCode = React.useMemo(() => {
+    for (const mat of materials) {
+      const fromContent = extractCourseCodeFromText(mat.content?.slice(0, 3000));
+      if (fromContent) return fromContent;
+    }
+    return extractCourseCodeFromText(initialMaterial?.fullContent?.slice(0, 3000) || initialMaterial?.name);
+  }, [materials, initialMaterial]);
   const [marketplaceSuggestions, setMarketplaceSuggestions] = useState<MarketplaceExamCard[]>([]);
   const [startingSuggestionId, setStartingSuggestionId] = useState<string | null>(null);
 
@@ -257,7 +261,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
   }, []);
 
   useEffect(() => {
-    const querySeed = (courseCode || promptText).trim();
+    const querySeed = (detectedCourseCode || promptText).trim();
     if (querySeed.length < 3) {
       setMarketplaceSuggestions([]);
       return;
@@ -272,7 +276,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [courseCode, promptText]);
+  }, [detectedCourseCode, promptText]);
 
   const handleStartSuggestedExam = async (examId: string) => {
     setStartingSuggestionId(examId);
@@ -515,10 +519,6 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
       const combined = [...prev, ...newMaterials];
       return maxMaterials !== null ? combined.slice(0, maxMaterials) : combined;
     });
-    if (!courseCode && newMaterials.length > 0) {
-      const detected = extractCourseCodeFromText(newMaterials[0].name);
-      if (detected) setCourseCode(detected);
-    }
   };
 
   const handleDrop = async (e: React.DragEvent) => {
@@ -565,24 +565,10 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
       return;
     }
 
-    const firstMaterialTitle = materials[0]?.name
-      ? materials[0].name
-          .replace(/\.[^/.]+$/, '')
-          .replace(/[_-]+/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim()
-      : '';
-    const effectiveTitle = (
-      config.title.trim() ||
-      (activeTopics ? activeTopics.slice(0, 60) : '') ||
-      firstMaterialTitle ||
-      (courseCode.trim() ? `${courseCode.trim()} Practice Exam` : 'Study Practice Exam')
-    ).trim();
-
     const finalConfig: ExamConfig = {
       ...config,
-      title: effectiveTitle,
-      courseCode: courseCode.trim() || undefined,
+      title: activeTopics ? activeTopics.slice(0, 60) : 'Auto-detected Practice Exam',
+      courseCode: detectedCourseCode || undefined,
       topics: activeTopics || 'Comprehensive Material Review',
       proctoringEnabled,
       enrolledDescriptor: proctoringEnabled ? enrolledDescriptor : null,
@@ -591,18 +577,29 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
     setIsLoading(true);
 
     try {
-      const generatedQuestions = await generateExam(finalConfig, materials);
+      let resolvedConfig = finalConfig;
+      const generatedQuestions = await generateExam(finalConfig, materials, (meta) => {
+        resolvedConfig = {
+          ...finalConfig,
+          title: meta.courseTitle || meta.title || finalConfig.title,
+          courseCode: meta.courseCode || finalConfig.courseCode,
+          topics:
+            meta.topics && meta.topics.length > 0
+              ? meta.topics.join(', ')
+              : finalConfig.topics,
+        };
+      });
       if (!generatedQuestions || generatedQuestions.length === 0) {
         throw new Error('We could not build questions from that input. Try adding more detail or another study file.');
       }
 
-      if (finalConfig.proctoringEnabled) {
+      if (resolvedConfig.proctoringEnabled) {
         setIsLoading(false);
-        setPendingProctoredLaunch({ questions: generatedQuestions, config: finalConfig });
+        setPendingProctoredLaunch({ questions: generatedQuestions, config: resolvedConfig });
         return;
       }
 
-      onExamStart(generatedQuestions, finalConfig);
+      onExamStart(generatedQuestions, resolvedConfig);
     } catch (err: any) {
       setErrorMessage(humanizeError(err, 'exam_generate'));
       setIsLoading(false);
@@ -981,23 +978,18 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
             </div>
           )}
 
-          {/* Optional Course Code + Zero-Battery Marketplace Suggestions */}
+          {/* Auto-Detected Course Metadata Notice + Zero-Battery Marketplace Suggestions */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 text-[11px] text-text-3">
             <div className="flex items-center gap-2">
-              <label htmlFor="studio-course-code" className="font-mono uppercase tracking-wider text-[10px]">
-                Course Code
-              </label>
-              <input
-                id="studio-course-code"
-                type="text"
-                value={courseCode}
-                onChange={(e) => setCourseCode(e.target.value.toUpperCase().slice(0, 16))}
-                placeholder="e.g. CSC 301"
-                className="h-7 w-28 rounded-none border border-border bg-base px-2 text-[11px] font-mono text-text-1 placeholder:text-text-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              />
+              <span
+                data-testid="studio-auto-title-badge"
+                className="inline-flex h-6 items-center px-2 border border-border bg-base font-mono text-[10px] uppercase tracking-wider text-text-2"
+              >
+                {detectedCourseCode ? `Detected: ${detectedCourseCode}` : 'Auto-detected title & course'}
+              </span>
             </div>
             <span className="font-mono text-[10px] text-text-3">
-              Free exams are shared to the Exam Marketplace (papers only, never your scores).
+              Community titles are detected automatically from your notes (papers only, never your scores).
             </span>
           </div>
 

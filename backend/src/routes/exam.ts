@@ -41,8 +41,8 @@ import {
   formatCreatorDisplayName,
   hashDeviceToken,
   isDisposableEmail,
-  normalizeCourseCode,
 } from '@/services/accountAbuseService';
+import { detectAuthoritativeExamMetadata } from '@/services/courseMetadataDetector';
 import { invalidateMarketplaceCache } from '@/routes/marketplace';
 import { generateExam, evaluateAnswer } from '@/services/geminiService';
 import { createClient } from '@supabase/supabase-js';
@@ -137,6 +137,15 @@ class PersistentClerkExamStore extends InMemoryStoreAdapter {
       return uniqueSaved;
     }
     return saved;
+  }
+
+  override async updateExamMetadata(
+    id: string,
+    userId: string,
+    patch: Parameters<NonNullable<InMemoryStoreAdapter['updateExamMetadata']>>[2]
+  ) {
+    await super.updateExamMetadata(id, userId, patch);
+    this.flush();
   }
 
   override async deleteExam(id: string, userId: string) {
@@ -354,43 +363,23 @@ router.post(
       });
     }
 
-    const firstMaterialName = Array.isArray(materials) ? materials[0]?.name : undefined;
-    const cleanedMaterialTitle = typeof firstMaterialName === 'string'
-      ? firstMaterialName
-          .replace(/\.[^/.]+$/, '')
-          .replace(/[_-]+/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim()
-      : '';
-    const resolvedCourseCode =
-      normalizeCourseCode(rawCourseCode) ||
-      normalizeCourseCode(title) ||
-      normalizeCourseCode(subject) ||
-      normalizeCourseCode(firstMaterialName);
     const creatorDisplayName = formatCreatorDisplayName(
       (req.user as any)?.full_name,
       userEmail,
       (req.user as any)?.username
     );
-    const rawTitleTrimmed = typeof title === 'string' ? title.trim() : '';
-    const isGenericTitle =
-      !rawTitleTrimmed ||
-      /^material review assessment$/i.test(rawTitleTrimmed) ||
-      /^[a-z0-9]\s+exam$/i.test(rawTitleTrimmed);
-    const resolvedCourseTitle = (
-      (!isGenericTitle ? rawTitleTrimmed : '') ||
-      (typeof subject === 'string' ? subject.trim() : '') ||
-      cleanedMaterialTitle ||
-      (typeof topics === 'string' && !/^comprehensive material review$/i.test(topics.trim())
-        ? topics.trim()
-        : '') ||
-      (resolvedCourseCode ? `${resolvedCourseCode} Practice Exam` : 'Study Practice Exam')
-    ).slice(0, 120);
+    // Preliminary content-only metadata (manual user title & courseCode are ignored for shared
+    // community exams; ExamOrchestrator refines courseCode, courseTitle, and topics authoritatively
+    // from material content + AI-generated questions).
+    const preDetected = detectAuthoritativeExamMetadata({
+      materials: Array.isArray(materials) ? materials : [],
+      fallbackTopics: typeof topics === 'string' ? topics : '',
+    });
 
     try {
       const output = await makeOrchestrator(token).generate({
         userId,
-        title: resolvedCourseTitle,
+        title: preDetected.courseTitle,
         topics,
         subject,
         description,
@@ -400,8 +389,8 @@ router.post(
         timeLimit,
         materials,
         isPublic: true,
-        courseCode: resolvedCourseCode,
-        courseTitle: resolvedCourseTitle,
+        courseCode: preDetected.courseCode,
+        courseTitle: preDetected.courseTitle,
         creatorDisplayName,
         creatorAvatarSeed: creatorDisplayName,
       });
@@ -414,7 +403,9 @@ router.post(
         sharedToMarketplace: true,
         exam: {
           id: output.exam.id, title: output.exam.title, description: output.exam.description,
-          courseCode: resolvedCourseCode,
+          courseCode: output.exam.course_code ?? preDetected.courseCode,
+          courseTitle: output.exam.course_title ?? output.exam.title,
+          topics: output.exam.topics ?? preDetected.topics,
           type: output.exam.type, difficulty: output.exam.difficulty,
           numQuestions: output.exam.num_questions, timeLimit: output.exam.time_limit,
           createdAt: output.exam.created_at,
