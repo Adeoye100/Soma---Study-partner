@@ -7,6 +7,7 @@ import { getActiveMalwareScanEngine } from '@/config';
 import { globalRateLimitStore } from '@/middleware/distributedRateLimit';
 import { getThrottlingHealth } from '@/middleware/requestThrottling';
 import { resolveClerkTrustPolicy } from '@/services/clerkAuthVerifier';
+import { getClerkFailoverStatus } from '@/routes/exam';
 import { logger } from '@/shared/utils/logger';
 
 const router = Router();
@@ -39,6 +40,7 @@ router.get('/detailed', authMiddleware, asyncHandler(async (req: AuthenticatedRe
 
   try {
     const aiStatus = getServiceStatus();
+    const failoverOutbox = await getClerkFailoverStatus();
 
     const healthData = {
       status: 'healthy',
@@ -54,6 +56,7 @@ router.get('/detailed', authMiddleware, asyncHandler(async (req: AuthenticatedRe
           configured: aiStatus.configured,
           keyCount: aiStatus.keyCount,
         },
+        failoverOutbox,
         security: {
           malwareScanEngine: getActiveMalwareScanEngine(),
           requireFullMalwareScan: process.env.REQUIRE_FULL_MALWARE_SCAN === 'true',

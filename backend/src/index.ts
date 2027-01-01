@@ -27,7 +27,7 @@ import { validateConfig, buildAllowedCorsOrigins, normalizeOrigin, getActiveMalw
 import { globalRateLimitStore } from '@/middleware/distributedRateLimit';
 
 // ── Routes ────────────────────────────────────────────────────────────────────
-import examRouter        from '@/routes/exam';
+import examRouter, { shutdownClerkExamStore } from '@/routes/exam';
 import materialRouter    from '@/routes/material';
 import resultRouter      from '@/routes/result';
 import leaderboardRouter from '@/routes/leaderboard';
@@ -208,6 +208,7 @@ function start(): void {
 
   const shutdown = (signal: string) => {
     logger.info(`${signal} received - closing server`);
+    shutdownClerkExamStore();
     void globalRateLimitStore.shutdown();
     server.close(() => { logger.info('Server closed'); process.exit(0); });
   };

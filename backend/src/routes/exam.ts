@@ -29,6 +29,7 @@ import { aiGenerationThrottler } from '@/middleware/requestThrottling';
 import { ExamOrchestrator } from '@/modules/exam-orchestrator';
 import { SupabaseStoreAdapter } from '@/adapters/store/supabase.adapter';
 import { ClerkSupabaseStoreAdapter } from '@/adapters/store/clerk-supabase.adapter';
+import { RedisFailoverStoreAdapter } from '@/adapters/store/redis-failover.adapter';
 import { InMemoryStoreAdapter } from '@/adapters/store/in-memory.adapter';
 import { isClerkTokenCandidate } from '@/services/clerkAuthVerifier';
 import {
@@ -159,6 +160,8 @@ const clerkFallbackStore = new PersistentClerkExamStore(
   process.env.NODE_ENV === 'development'
 );
 
+const clerkRedisFailoverStore = new RedisFailoverStoreAdapter();
+
 let clerkPostgresStore: ClerkSupabaseStoreAdapter | null = null;
 export function getClerkExamStore() {
   const isTest = process.env.NODE_ENV === 'test';
@@ -171,16 +174,39 @@ export function getClerkExamStore() {
         auth: { autoRefreshToken: false, persistSession: false },
         global: { headers: { 'X-Client-Info': 'soma-clerk-exam-store' } },
       });
-      // In production, persist strictly to Postgres (no ephemeral container disk fallback).
+      // In production, pair Postgres with the durable Upstash Redis write-behind failover store
+      // (strictly gated on transient Supabase outage errors) and run the idempotent outbox drain loop.
       clerkPostgresStore = new ClerkSupabaseStoreAdapter(
         adminClient,
-        isDev ? clerkFallbackStore : undefined
+        isDev ? clerkFallbackStore : clerkRedisFailoverStore,
+        !isDev
       );
+      if (!isDev) {
+        clerkRedisFailoverStore.startBackgroundDrain(adminClient, 30_000);
+      }
     }
     return clerkPostgresStore;
   }
 
   return clerkFallbackStore;
+}
+
+export function shutdownClerkExamStore(): void {
+  clerkRedisFailoverStore.stopBackgroundDrain();
+}
+
+export async function getClerkFailoverStatus(): Promise<{
+  enabled: boolean;
+  pendingCount: number;
+  lastDrainAt: string | null;
+  totalDrained: number;
+}> {
+  const isProdFailover = process.env.NODE_ENV !== 'test' && process.env.NODE_ENV !== 'development';
+  const stats = await clerkRedisFailoverStore.getOutboxStats();
+  return {
+    enabled: isProdFailover,
+    ...stats,
+  };
 }
 
 // ── Composition root helper ───────────────────────────────────────────────────

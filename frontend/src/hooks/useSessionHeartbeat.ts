@@ -13,24 +13,18 @@ export function useSessionHeartbeat(): void {
       try {
         const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
 
-        if (sessionError) {
-          return;
-        }
-
-        if (!sessionData.session) {
+        if (sessionError || !sessionData.session) {
           return;
         }
 
         const { error: refreshError } = await supabase.auth.refreshSession();
 
         if (refreshError) {
-          console.log(`[Heartbeat] ${new Date().toISOString()} - Refresh failed:`, refreshError.message);
+          // Stay quiet during transient Supabase maintenance; Clerk handles production auth.
           return;
         }
-
-        console.log(`[Heartbeat] ${new Date().toISOString()} - Session refreshed successfully`);
-      } catch (error) {
-        console.log(`[Heartbeat] ${new Date().toISOString()} - Heartbeat error:`, error);
+      } catch {
+        // Ignore transient network or maintenance errors on legacy Supabase heartbeat.
       }
     };
 

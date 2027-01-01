@@ -12,6 +12,25 @@ import {
 import { DatabaseError } from '@/shared/errors';
 import { cacheService } from '@/infrastructure/cache';
 import { logger } from '@/shared/utils/logger';
+import { isSupabaseOutageError } from '@/adapters/store/redis-failover.adapter';
+
+export interface FailoverMirrorStore extends SomaStore {
+  mirrorPublicCatalog?: (rows: ExamRow[]) => Promise<void>;
+  mirrorExam?: (row: ExamRow) => Promise<void>;
+  mirrorQuestions?: (examId: string, rows: QuestionRow[]) => Promise<void>;
+  mirrorUserHistory?: (
+    userId: string,
+    rows: Array<ExamResultRow & { exam?: Partial<ExamRow> }>
+  ) => Promise<void>;
+  hasPendingWrites?: () => boolean;
+}
+
+function isForeignKeyViolation(err: unknown): boolean {
+  const anyErr = err as Record<string, any>;
+  const code = String(anyErr?.code || anyErr?.details?.error?.code || '');
+  const message = String(anyErr?.message || anyErr?.details?.error?.message || '');
+  return code === '23503' || /foreign key constraint/i.test(message);
+}
 
 /**
  * ClerkSupabaseStoreAdapter - durable Postgres adapter for Clerk-authenticated sessions.
@@ -19,6 +38,10 @@ import { logger } from '@/shared/utils/logger';
  * Uses Clerk-compatible tables (`clerk_exams`, `clerk_questions`, `clerk_exam_sessions`,
  * `clerk_exam_results`) with `TEXT user_id` columns so Clerk subjects (`user_...`) persist
  * across container restarts and horizontal scaling without UUID cast errors.
+ *
+ * When paired with `RedisFailoverStoreAdapter` (`outageOnlyFallback = true`), transient
+ * Supabase maintenance/outage errors transparently fail over to Upstash Redis and queue
+ * idempotent replay writes while healthy reads mirror snapshots to Redis.
  */
 export class ClerkSupabaseStoreAdapter implements SomaStore {
   // Fallback cache for question metadata if migration 009 has not added clerk_questions.metadata yet
@@ -26,8 +49,21 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
 
   constructor(
     private readonly db: SupabaseClient,
-    private readonly fallback?: SomaStore
+    private readonly fallback?: FailoverMirrorStore,
+    private readonly outageOnlyFallback = false
   ) {}
+
+  private shouldUseFallback(err: unknown): boolean {
+    if (!this.fallback) return false;
+    if (!this.outageOnlyFallback) return true;
+    if (isSupabaseOutageError(err)) return true;
+    // During the brief recovery window before the outbox finishes draining, a child write
+    // (session/result/question) referencing a failover-buffered exam can hit FK 23503.
+    if (this.fallback.hasPendingWrites?.() && isForeignKeyViolation(err)) {
+      return true;
+    }
+    return false;
+  }
 
   private async runWithFallback<T>(
     opName: string,
@@ -37,8 +73,9 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
     try {
       return await primaryFn();
     } catch (err: any) {
-      if (this.fallback && fallbackFn) {
-        logger.warn(`[ClerkSupabaseStoreAdapter] ${opName} fell back to local dev store`, {
+      if (fallbackFn && this.shouldUseFallback(err)) {
+        logger.warn(`[ClerkSupabaseStoreAdapter] ${opName} routed to failover store`, {
+          outageOnlyFallback: this.outageOnlyFallback,
           error: err?.message,
         });
         return await fallbackFn();
@@ -98,7 +135,9 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
 
         if (error) throw new DatabaseError(`Failed to create Clerk exam: ${error.message}`, { error });
         await cacheService.invalidateUserCache(data.user_id);
-        return row as ExamRow;
+        const created = row as ExamRow;
+        void this.fallback?.mirrorExam?.(created).catch(() => {});
+        return created;
       },
       this.fallback ? () => this.fallback!.createExam(data) : undefined
     );
@@ -118,7 +157,15 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
         if (error && error.code !== 'PGRST116') {
           throw new DatabaseError(`Failed to get Clerk exam: ${error.message}`, { error });
         }
-        return (data as ExamRow) ?? null;
+        const row = (data as ExamRow) ?? null;
+        if (row) {
+          void this.fallback?.mirrorExam?.(row).catch(() => {});
+          return row;
+        }
+        if (this.fallback?.hasPendingWrites?.()) {
+          return await this.fallback.getExam(id, userId);
+        }
+        return null;
       },
       this.fallback ? () => this.fallback!.getExam(id, userId) : undefined
     );
@@ -139,7 +186,15 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
           if (/is_public/i.test(error.message || '')) return null;
           throw new DatabaseError(`Failed to get public exam: ${error.message}`, { error });
         }
-        return (data as ExamRow) ?? null;
+        const row = (data as ExamRow) ?? null;
+        if (row) {
+          void this.fallback?.mirrorExam?.(row).catch(() => {});
+          return row;
+        }
+        if (this.fallback?.hasPendingWrites?.() && this.fallback.getPublicExam) {
+          return await this.fallback.getPublicExam(id);
+        }
+        return null;
       },
       this.fallback?.getPublicExam ? () => this.fallback!.getPublicExam!(id) : undefined
     );
@@ -160,12 +215,20 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
           .order('order_index', { ascending: true });
 
         if (error) throw new DatabaseError(`Failed to get public exam questions: ${error.message}`, { error });
-        return ((data ?? []) as QuestionRow[]).map((row) => {
+        const mapped = ((data ?? []) as QuestionRow[]).map((row) => {
           if (!row.metadata && row.id && this.questionMetadataCache.has(row.id)) {
             return { ...row, metadata: this.questionMetadataCache.get(row.id) };
           }
           return row;
         });
+        if (mapped.length > 0) {
+          void this.fallback?.mirrorQuestions?.(examId, mapped).catch(() => {});
+          return mapped;
+        }
+        if (this.fallback?.hasPendingWrites?.() && this.fallback.getPublicQuestions) {
+          return await this.fallback.getPublicQuestions(examId);
+        }
+        return mapped;
       },
       this.fallback?.getPublicQuestions ? () => this.fallback!.getPublicQuestions!(examId) : undefined
     );
@@ -212,7 +275,11 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
           throw new DatabaseError(`Failed to list public exams: ${error.message}`, { error });
         }
 
-        return { data: (data ?? []) as ExamRow[], total: count ?? 0 };
+        const rows = (data ?? []) as ExamRow[];
+        if (rows.length > 0) {
+          void this.fallback?.mirrorPublicCatalog?.(rows).catch(() => {});
+        }
+        return { data: rows, total: count ?? 0 };
       },
       this.fallback?.listPublicExams ? () => this.fallback!.listPublicExams!(options) : undefined
     );
@@ -226,6 +293,9 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
         const { data, error } = await this.db.rpc('increment_marketplace_exam_attempts', {
           p_exam_id: examId,
         });
+        if (error && isSupabaseOutageError(error)) {
+          throw new DatabaseError(`Failed to increment public exam attempts: ${error.message}`, { error });
+        }
         if (!error && typeof data === 'number') {
           return data;
         }
@@ -400,6 +470,9 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
             }
           }
         });
+        if (inserted.length > 0 && inserted[0]?.exam_id) {
+          void this.fallback?.mirrorQuestions?.(inserted[0].exam_id, inserted).catch(() => {});
+        }
         return inserted;
       },
       this.fallback ? () => this.fallback!.insertQuestions(rows) : undefined
@@ -421,7 +494,7 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
           .order('order_index', { ascending: true });
 
         if (error) throw new DatabaseError(`Failed to get Clerk questions: ${error.message}`, { error });
-        return ((data ?? []) as QuestionRow[])
+        const mapped = ((data ?? []) as QuestionRow[])
           .filter((row) => !row.user_id || row.user_id === userId)
           .map((row) => {
             if (!row.metadata && row.id && this.questionMetadataCache.has(row.id)) {
@@ -429,6 +502,14 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
             }
             return row;
           });
+        if (mapped.length > 0) {
+          void this.fallback?.mirrorQuestions?.(examId, mapped).catch(() => {});
+          return mapped;
+        }
+        if (this.fallback?.hasPendingWrites?.()) {
+          return await this.fallback.getQuestions(examId, userId);
+        }
+        return mapped;
       },
       this.fallback ? () => this.fallback!.getQuestions(examId, userId) : undefined
     );
@@ -480,7 +561,12 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
         if (error && error.code !== 'PGRST116') {
           throw new DatabaseError(`Failed to get Clerk active session: ${error.message}`, { error });
         }
-        return (data as ExamSessionRow) ?? null;
+        const sessionRow = (data as ExamSessionRow) ?? null;
+        if (sessionRow) return sessionRow;
+        if (this.fallback?.hasPendingWrites?.()) {
+          return await this.fallback.getActiveSession(examId, userId);
+        }
+        return null;
       },
       this.fallback ? () => this.fallback!.getActiveSession(examId, userId) : undefined
     );
@@ -543,7 +629,9 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
           .single();
 
         if (error) throw new DatabaseError(`Failed to save Clerk result: ${error.message}`, { error });
-        return row as ExamResultRow;
+        const saved = row as ExamResultRow;
+        void this.fallback?.mirrorUserHistory?.(data.user_id, [saved]).catch(() => {});
+        return saved;
       },
       this.fallback ? () => this.fallback!.saveResult(data) : undefined
     );
@@ -580,10 +668,28 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
         const mapped = (data ?? []).map((row: any) => ({
           ...row,
           exam: row.clerk_exams ?? undefined,
-        }));
+        })) as Array<ExamResultRow & { exam?: Partial<ExamRow> }>;
+
+        if (mapped.length > 0) {
+          void this.fallback?.mirrorUserHistory?.(userId, mapped).catch(() => {});
+        }
+
+        if (this.fallback?.hasPendingWrites?.() && page === 1) {
+          const pendingPage = await this.fallback.getExamHistory(userId, 1, limit, subject, sortBy);
+          if (pendingPage.data.length > 0) {
+            const seen = new Set(mapped.map((r) => r.id));
+            const unsynced = pendingPage.data.filter((r) => r.id && !seen.has(r.id));
+            if (unsynced.length > 0) {
+              return {
+                data: [...unsynced, ...mapped].slice(0, limit),
+                total: (count ?? 0) + unsynced.length,
+              };
+            }
+          }
+        }
 
         return {
-          data: mapped as Array<ExamResultRow & { exam?: Partial<ExamRow> }>,
+          data: mapped,
           total: count ?? 0,
         };
       },

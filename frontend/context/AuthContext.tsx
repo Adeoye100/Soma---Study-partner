@@ -58,13 +58,26 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     let isMounted = true;
 
     const hydrateSession = async (): Promise<void> => {
+      let timeoutId: number | null = null;
       try {
-        const { data: { session }, error } = await supabase.auth.getSession();
-        
+        const timeoutPromise = new Promise<null>((resolve) => {
+          timeoutId = window.setTimeout(() => resolve(null), 4000);
+        });
+        const result = await Promise.race([supabase.auth.getSession(), timeoutPromise]);
+
         if (!isMounted) return;
-        
+
+        if (!result) {
+          console.warn('[AuthContext] Supabase session hydration timed out; continuing with Clerk auth.');
+          setSupabaseSession(null);
+          setSupabaseUser(null);
+          return;
+        }
+
+        const { data: { session }, error } = result;
+
         if (error) {
-          console.error('[AuthContext] Session hydration error:', error);
+          console.warn('[AuthContext] Supabase session hydration unavailable:', error.message);
           setSupabaseSession(null);
           setSupabaseUser(null);
         } else {
@@ -72,12 +85,15 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
           setSupabaseUser(session?.user ?? null);
         }
       } catch (err) {
-        console.error('[AuthContext] Unexpected error during hydration:', err);
+        console.warn('[AuthContext] Supabase session hydration skipped:', err);
         if (isMounted) {
           setSupabaseSession(null);
           setSupabaseUser(null);
         }
       } finally {
+        if (timeoutId !== null) {
+          window.clearTimeout(timeoutId);
+        }
         if (isMounted) {
           setSupabaseLoading(false);
         }
