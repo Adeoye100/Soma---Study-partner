@@ -88,7 +88,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
-      className={`relative h-full flex flex-col justify-between bg-surface-1/95 border-r border-border transition-[width] duration-300 ease-spring select-none ${
+      className={`relative h-full flex flex-col justify-between bg-surface-1 border-r border-border transition-[width] duration-300 ease-spring select-none ${
         collapsed ? 'w-20' : 'w-64'
       }`}
       aria-label="Dashboard navigation"

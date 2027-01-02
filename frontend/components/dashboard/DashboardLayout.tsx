@@ -110,7 +110,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
 
       {/* Mobile Drawer */}
       <div
-        className={`fixed top-0 bottom-0 left-0 w-64 z-50 md:hidden transform transition-transform duration-300 ease-spring ${
+        className={`fixed top-0 bottom-0 left-0 w-64 z-50 md:hidden bg-surface-1 shadow-2xl transform transition-transform duration-300 ease-spring ${
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >

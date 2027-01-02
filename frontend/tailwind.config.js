@@ -20,10 +20,10 @@ export default {
         base: "var(--color-base)",
       },
       colors: {
-        "surface-1": "var(--color-surface-1)",
-        "surface-2": "var(--color-surface-2)",
-        "surface-3": "var(--color-surface-3)",
-        border: "var(--color-border)",
+        "surface-1": "rgb(var(--color-surface-1-rgb) / <alpha-value>)",
+        "surface-2": "rgb(var(--color-surface-2-rgb) / <alpha-value>)",
+        "surface-3": "rgb(var(--color-surface-3-rgb) / <alpha-value>)",
+        border: "rgb(var(--color-border-rgb) / <alpha-value>)",
         "border-mute": "var(--color-border-mute)",
         cobalt: {
           DEFAULT: "var(--color-cobalt)",

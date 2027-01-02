@@ -206,6 +206,10 @@
     --color-surface-2:   #2d2c28;
     --color-surface-3:   #383631;
     --color-border:      #3d3a34;
+    --color-surface-1-rgb: 37 37 34;
+    --color-surface-2-rgb: 45 44 40;
+    --color-surface-3-rgb: 56 54 49;
+    --color-border-rgb:    61 58 52;
     --color-border-mute: rgba(216, 203, 188, 0.14);
 
     /* Text (WCAG AA >= 4.5:1 across base, surface-1, and surface-2) */
@@ -294,6 +298,10 @@
     --color-surface-2:   #cdc0b0;
     --color-surface-3:   #c1b2a0;
     --color-border:      #b4a490;
+    --color-surface-1-rgb: 226 215 202;
+    --color-surface-2-rgb: 205 192 176;
+    --color-surface-3-rgb: 193 178 160;
+    --color-border-rgb:    180 164 144;
     --color-border-mute: rgba(30, 30, 28, 0.14);
 
     /* Text (WCAG AA >= 4.5:1 across base, surface-1, and surface-2) */
