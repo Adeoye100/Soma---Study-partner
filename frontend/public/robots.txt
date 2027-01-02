@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /__clerk/
+Disallow: /dashboard
+Disallow: /app
+
+Sitemap: https://www.sommastudy.com.ng/sitemap.xml

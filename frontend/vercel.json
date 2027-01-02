@@ -9,7 +9,7 @@
       "destination": "/api/clerk-proxy?__clerk_path=$1"
     },
     {
-      "source": "/((?!__clerk(?:/|$)|api/|_vercel/|assets/|fonts/|img/|avatars/|models/|ascii-magic-11\\.(?:mp4|webm|gif)|ascii-magic-11-fallback\\.webp|login-bg-.*|Somma-logo.*|theme-init\\.js|favicon\\.ico).*)",
+      "source": "/((?!__clerk(?:/|$)|api/|_vercel/|assets/|fonts/|img/|avatars/|models/|ascii-magic-11\\.(?:mp4|webm|gif)|ascii-magic-11-fallback\\.webp|login-bg-.*|Somma-logo.*|theme-init\\.js|favicon\\.ico|sitemap\\.xml|robots\\.txt).*)",
       "destination": "/index.html"
     }
   ],
