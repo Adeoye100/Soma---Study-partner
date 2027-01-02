@@ -3,6 +3,7 @@ import { Session, User } from '@supabase/supabase-js';
 import { useAuth as useClerkAuth, useUser as useClerkUser } from '@clerk/react';
 import { supabase } from '@/services/supabase';
 import { registerAuthTokenGetter } from '../services/authToken';
+import { reportClientAuthLog } from '../services/clientAuthLogger';
 
 interface AuthContextValue {
   session: Session | null;
@@ -68,7 +69,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         if (!isMounted) return;
 
         if (!result) {
-          console.warn('[AuthContext] Supabase session hydration timed out; continuing with Clerk auth.');
+          reportClientAuthLog({
+            event: 'supabase_hydration_fallback',
+            level: 'warn',
+            code: 'timeout',
+            message: 'Supabase session hydration timed out; continuing with Clerk auth.',
+          });
           setSupabaseSession(null);
           setSupabaseUser(null);
           return;
@@ -77,7 +83,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         const { data: { session }, error } = result;
 
         if (error) {
-          console.warn('[AuthContext] Supabase session hydration unavailable:', error.message);
+          reportClientAuthLog({
+            event: 'supabase_hydration_fallback',
+            level: 'warn',
+            code: 'hydration_error',
+            message: error.message || 'Supabase session hydration unavailable',
+          });
           setSupabaseSession(null);
           setSupabaseUser(null);
         } else {
@@ -85,7 +96,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
           setSupabaseUser(session?.user ?? null);
         }
       } catch (err) {
-        console.warn('[AuthContext] Supabase session hydration skipped:', err);
+        reportClientAuthLog({
+          event: 'supabase_hydration_fallback',
+          level: 'warn',
+          code: 'exception',
+          message: err instanceof Error ? err.message : 'Supabase session hydration skipped',
+        });
         if (isMounted) {
           setSupabaseSession(null);
           setSupabaseUser(null);
@@ -104,8 +120,15 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, nextSession) => {
-        console.log('[AuthContext] auth event:', event, 'session:', !!nextSession);
-        
+        if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
+          reportClientAuthLog({
+            event: 'auth_state_change',
+            level: 'info',
+            code: event,
+            message: `Legacy auth state changed (${event}, activeSession=${Boolean(nextSession)})`,
+          });
+        }
+
         if (isMounted) {
           setSupabaseSession(nextSession);
           setSupabaseUser(nextSession?.user ?? null);
@@ -190,7 +213,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       return;
     }
     const timer = window.setTimeout(() => {
-      console.warn('[AuthContext] Clerk initialization timed out; releasing loading screen.');
+      reportClientAuthLog({
+        event: 'clerk_init_timeout',
+        level: 'error',
+        code: 'clerk_init_8s_timeout',
+        message: 'Clerk initialization timed out after 8s; releasing loading screen.',
+      });
       setClerkLoadTimedOut(true);
     }, 8000);
     return () => window.clearTimeout(timer);

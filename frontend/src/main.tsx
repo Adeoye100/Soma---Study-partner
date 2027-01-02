@@ -1,5 +1,7 @@
 import { injectSelfXSSWarning } from './security/consoleWarning';
+import { installClerkErrorReporter } from '../services/clientAuthLogger';
 injectSelfXSSWarning();
+installClerkErrorReporter();
 
 import '@fontsource-variable/geist-mono';
 

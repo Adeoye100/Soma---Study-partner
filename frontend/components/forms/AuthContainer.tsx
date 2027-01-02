@@ -7,6 +7,7 @@ import ShaderBackground from '../ShaderBackground';
 import InspirationCard from '../InspirationCard';
 import InfoModal from '../InfoModal';
 import { SOMMA_LEGAL_LINKS } from '../../utils/legalLinks';
+import { reportClientAuthLog } from '../../services/clientAuthLogger';
 import AppIcon from '../AppIcon';
 import LoginBackdrop from './LoginBackdrop';
 import { useTheme } from '../../context/ThemeContext';
@@ -123,7 +124,15 @@ const AuthContainer: React.FC = () => {
       setClerkTimedOut(false);
       return;
     }
-    const timer = window.setTimeout(() => setClerkTimedOut(true), 8000);
+    const timer = window.setTimeout(() => {
+      reportClientAuthLog({
+        event: 'clerk_widget_timeout',
+        level: 'error',
+        code: 'clerk_widget_8s_timeout',
+        message: 'Clerk sign-in/sign-up widget did not finish loading within 8s.',
+      });
+      setClerkTimedOut(true);
+    }, 8000);
     return () => window.clearTimeout(timer);
   }, [clerkLoaded]);
 

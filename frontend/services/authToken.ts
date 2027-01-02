@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { reportClientAuthLog } from './clientAuthLogger';
 
 export type AuthTokenGetter = () => Promise<string | null>;
 
@@ -27,7 +28,12 @@ export async function getAuthToken(explicitToken?: string | null): Promise<strin
         return clerkToken.trim();
       }
     } catch (err) {
-      console.error('[authToken] Failed to retrieve Clerk session token:', err);
+      reportClientAuthLog({
+        event: 'clerk_token_error',
+        level: 'error',
+        code: 'clerk_get_token_failed',
+        message: err instanceof Error ? err.message : 'Failed to retrieve Clerk session token',
+      });
     }
   }
 
@@ -37,7 +43,12 @@ export async function getAuthToken(explicitToken?: string | null): Promise<strin
       return session.access_token;
     }
   } catch (err) {
-    console.error('[authToken] Failed to retrieve fallback session:', err);
+    reportClientAuthLog({
+      event: 'supabase_hydration_fallback',
+      level: 'warn',
+      code: 'fallback_session_failed',
+      message: err instanceof Error ? err.message : 'Failed to retrieve fallback session',
+    });
   }
 
   return null;
