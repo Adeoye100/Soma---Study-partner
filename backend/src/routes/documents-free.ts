@@ -89,6 +89,10 @@ const validatorScanOpts = {
   malwareScanEndpoint: config.fileUpload.malwareScanEndpoint || undefined,
   malwareScanApiKey: process.env.MALWARE_SCAN_API_KEY || undefined,
   useLocalClamAv: process.env.STRICT_CLAMAV_SCAN === 'true',
+  clamdHost: process.env.CLAMD_HOST || undefined,
+  clamdPort: process.env.CLAMD_PORT ? parseInt(process.env.CLAMD_PORT, 10) : 3310,
+  clamdTls: process.env.CLAMD_TLS === 'true',
+  malwareBazaarAuthKey: process.env.MALWAREBAZAAR_AUTH_KEY || undefined,
   requireFullMalwareScan: process.env.REQUIRE_FULL_MALWARE_SCAN === 'true',
 };
 

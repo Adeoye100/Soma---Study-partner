@@ -301,9 +301,11 @@ export const buildAllowedCorsOrigins = (
 
 export const getActiveMalwareScanEngine = (
   env: NodeJS.ProcessEnv = process.env
-): 'cloud-endpoint' | 'clamav' | 'signature-heuristics' => {
+): 'clamd-tcp' | 'cloud-endpoint' | 'clamav' | 'malwarebazaar+heuristics' | 'signature-heuristics' => {
+  if ((env.CLAMD_HOST || '').trim()) return 'clamd-tcp';
   if ((env.MALWARE_SCAN_ENDPOINT || '').trim()) return 'cloud-endpoint';
   if (env.STRICT_CLAMAV_SCAN === 'true') return 'clamav';
+  if ((env.MALWAREBAZAAR_AUTH_KEY || '').trim()) return 'malwarebazaar+heuristics';
   return 'signature-heuristics';
 };
 
@@ -350,8 +352,10 @@ export const validateConfig = (): void => {
 
   if (process.env.REQUIRE_FULL_MALWARE_SCAN === 'true') {
     const engine = getActiveMalwareScanEngine();
-    if (engine === 'signature-heuristics') {
-      errors.push('REQUIRE_FULL_MALWARE_SCAN=true requires MALWARE_SCAN_ENDPOINT or STRICT_CLAMAV_SCAN=true');
+    if (engine === 'signature-heuristics' || engine === 'malwarebazaar+heuristics') {
+      errors.push(
+        'REQUIRE_FULL_MALWARE_SCAN=true requires CLAMD_HOST, MALWARE_SCAN_ENDPOINT, or STRICT_CLAMAV_SCAN=true'
+      );
     }
   }
 

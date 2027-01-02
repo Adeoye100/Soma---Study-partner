@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as crypto from 'crypto';
 import winston from 'winston';
 import { sanitizeFileName } from '@/shared/utils/pathUtils';
+import { checkSha256Reputation, scanBufferWithClamd } from '@/services/file-processing/ClamdTcpScanner';
 
 export interface FileValidationConfig {
   maxFileSize: number;
@@ -12,6 +13,10 @@ export interface FileValidationConfig {
   malwareScanEndpoint?: string;
   malwareScanApiKey?: string;
   useLocalClamAv?: boolean;
+  clamdHost?: string;
+  clamdPort?: number;
+  clamdTls?: boolean;
+  malwareBazaarAuthKey?: string;
   requireFullMalwareScan?: boolean;
 }
 
@@ -32,7 +37,12 @@ export interface ValidationResult {
   };
 }
 
-export type MalwareScanEngine = 'clamav' | 'cloud-endpoint' | 'signature-heuristics';
+export type MalwareScanEngine =
+  | 'clamd-tcp'
+  | 'clamav'
+  | 'cloud-endpoint'
+  | 'malwarebazaar+heuristics'
+  | 'signature-heuristics';
 
 export interface MalwareScanResult {
   scanned: boolean;
@@ -441,12 +451,15 @@ export class FileSecurityValidator {
       threats.push('EXECUTABLE_MACHO_HEADER');
     }
 
-    // 3. Dangerous active-script triggers inside PDFs
+    // 3. Dangerous active-script, embedded-file, and XFA triggers inside PDFs
     const ext = originalName ? path.extname(originalName).toLowerCase() : '';
     const isPdf = ext === '.pdf' || headLatin.startsWith('%PDF-');
     if (isPdf) {
       const scanSlice = buffer.subarray(0, Math.min(buffer.length, 2 * 1024 * 1024)).toString('latin1');
-      if (/\/(?:JavaScript|JS|Launch|RichMedia|OpenAction|AA|SubmitForm|GoToR)\b/i.test(scanSlice)) {
+      if (
+        /\/(?:JavaScript|JS|Launch|RichMedia|OpenAction|AA|SubmitForm|GoToR|EmbeddedFile|XFA)\b/i.test(scanSlice) ||
+        /\/URI\s*\(\s*(?:javascript|vbscript|data:text\/html):/i.test(scanSlice)
+      ) {
         threats.push('PDF_ACTIVE_CONTENT');
       }
     }
@@ -459,10 +472,121 @@ export class FileSecurityValidator {
       threats.push('XML_EXTERNAL_ENTITY');
     }
 
+    // 5. Image polyglot script injection (PHP / HTML script payloads hidden inside image metadata or trailing bytes)
+    const isImageExt = ext === '.png' || ext === '.jpg' || ext === '.jpeg' || ext === '.webp';
+    if (isImageExt) {
+      const tailStart = Math.max(0, buffer.length - 65_536);
+      const tailLatin = buffer.subarray(tailStart).toString('latin1');
+      const inspectStr = `${headLatin}\n${tailLatin}`;
+      if (/(?:<\?php\b|<script[\s>]|<iframe[\s>]|javascript:\s*alert\s*\()/i.test(inspectStr)) {
+        threats.push('IMAGE_POLYGLOT_PAYLOAD');
+      }
+    }
+
+    // 6. Early ZIP / Office macro and embedded executable entry scan before parsers run
+    const isZipHeader = buffer.length >= 4 && buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04;
+    if (isZipHeader && (ext === '.docx' || ext === '.pptx' || ext === '.zip')) {
+      const zipScanSlice = buffer.subarray(0, Math.min(buffer.length, 2 * 1024 * 1024)).toString('latin1');
+      if (
+        /(?:vbaProject\.bin|activeX\/activeX\d+\.bin|embeddings\/[^/\x00]{1,120}\.(?:exe|dll|scr|bat|cmd|ps1|vbs|js|hta|msi|jar|com|pif))/i.test(
+          zipScanSlice
+        )
+      ) {
+        threats.push('OFFICE_MACRO_OR_EMBEDDED_EXECUTABLE');
+      }
+    }
+
     if (threats.length > 0) {
       return { scanned: true, clean: false, scanEngine: 'signature-heuristics', threats };
     }
     return { scanned: true, clean: true, scanEngine: 'signature-heuristics' };
+  }
+
+  private async runExtendedScanners(buffer: Buffer, filePath?: string): Promise<MalwareScanResult> {
+    // Layer 2: Privacy-safe SHA-256 threat-intel lookup (MalwareBazaar free API + Redis verdict cache)
+    const mbKey = (this.config.malwareBazaarAuthKey || '').trim();
+    let hashChecked = false;
+    if (mbKey) {
+      const rep = await checkSha256Reputation(buffer, { authKey: mbKey });
+      hashChecked = rep.checked;
+      if (!rep.clean) {
+        return {
+          scanned: true,
+          clean: false,
+          scanEngine: 'malwarebazaar+heuristics',
+          threats: [rep.threat || 'Known malicious file hash'],
+        };
+      }
+    }
+
+    // Layer 3A: Offloaded ClamAV clamd TCP zINSTREAM scan (0 MB RAM on Render)
+    if (this.config.clamdHost) {
+      try {
+        const verdict = await scanBufferWithClamd(buffer, {
+          host: this.config.clamdHost,
+          port: this.config.clamdPort || 3310,
+          tls: this.config.clamdTls,
+        });
+        return {
+          scanned: true,
+          clean: verdict.clean,
+          scanEngine: 'clamd-tcp',
+          threats: verdict.clean ? undefined : [verdict.threat || 'ClamAV threat detected'],
+        };
+      } catch (error: any) {
+        this.logger.error('Remote ClamAV clamd scan failed (failing closed)', {
+          host: this.config.clamdHost,
+          message: error?.message,
+        });
+        return {
+          scanned: true,
+          clean: false,
+          scanEngine: 'clamd-tcp',
+          threats: ['Malware scanner unavailable'],
+          error: error?.message,
+        };
+      }
+    }
+
+    // Layer 3B: Custom HTTP malware scanner endpoint
+    if (this.config.malwareScanEndpoint) {
+      try {
+        return filePath
+          ? await this.cloudMalwareScan(filePath)
+          : await this.cloudBufferMalwareScan(buffer);
+      } catch (error) {
+        this.logger.error('Malware scan failed', { error });
+        return {
+          scanned: true,
+          clean: false,
+          scanEngine: 'cloud-endpoint',
+          threats: ['Malware scan service unavailable'],
+        };
+      }
+    }
+
+    // Layer 3C: Local clamscan CLI (for >= 2 GB RAM hosts)
+    if (this.config.useLocalClamAv) {
+      return filePath
+        ? await this.localMalwareScan(filePath)
+        : await this.localBufferMalwareScan(buffer);
+    }
+
+    if (this.config.requireFullMalwareScan) {
+      this.logger.error('Full malware scan required (REQUIRE_FULL_MALWARE_SCAN=true) but no scanner is configured');
+      return {
+        scanned: false,
+        clean: false,
+        scanEngine: hashChecked ? 'malwarebazaar+heuristics' : 'signature-heuristics',
+        threats: ['Full malware scanner required but not configured'],
+      };
+    }
+
+    return {
+      scanned: true,
+      clean: true,
+      scanEngine: hashChecked ? 'malwarebazaar+heuristics' : 'signature-heuristics',
+    };
   }
 
   private async scanForMalware(filePath: string, originalName?: string): Promise<MalwareScanResult> {
@@ -471,31 +595,7 @@ export class FileSecurityValidator {
     if (!sigResult.clean) {
       return sigResult;
     }
-
-    if (this.config.malwareScanEndpoint) {
-      try {
-        return await this.cloudMalwareScan(filePath);
-      } catch (error) {
-        this.logger.error('Malware scan failed', { error });
-        return { scanned: true, clean: false, scanEngine: 'cloud-endpoint', threats: ['Malware scan service unavailable'] };
-      }
-    }
-
-    if (this.config.useLocalClamAv) {
-      return this.localMalwareScan(filePath);
-    }
-
-    if (this.config.requireFullMalwareScan) {
-      this.logger.error('Full malware scan required (REQUIRE_FULL_MALWARE_SCAN=true) but no scanner is configured');
-      return {
-        scanned: false,
-        clean: false,
-        scanEngine: 'signature-heuristics',
-        threats: ['Full malware scanner required but not configured'],
-      };
-    }
-
-    return sigResult;
+    return this.runExtendedScanners(fileBuffer, filePath);
   }
 
   private async scanBufferForMalware(buffer: Buffer, originalName?: string): Promise<MalwareScanResult> {
@@ -503,31 +603,7 @@ export class FileSecurityValidator {
     if (!sigResult.clean) {
       return sigResult;
     }
-
-    if (this.config.malwareScanEndpoint) {
-      try {
-        return await this.cloudBufferMalwareScan(buffer);
-      } catch (error) {
-        this.logger.error('Malware scan failed', { error });
-        return { scanned: true, clean: false, scanEngine: 'cloud-endpoint', threats: ['Malware scan service unavailable'] };
-      }
-    }
-
-    if (this.config.useLocalClamAv) {
-      return this.localBufferMalwareScan(buffer);
-    }
-
-    if (this.config.requireFullMalwareScan) {
-      this.logger.error('Full malware scan required (REQUIRE_FULL_MALWARE_SCAN=true) but no scanner is configured');
-      return {
-        scanned: false,
-        clean: false,
-        scanEngine: 'signature-heuristics',
-        threats: ['Full malware scanner required but not configured'],
-      };
-    }
-
-    return sigResult;
+    return this.runExtendedScanners(buffer);
   }
 
   private async localMalwareScan(filePath: string): Promise<MalwareScanResult> {
@@ -655,6 +731,10 @@ export function createFileValidationConfig(
     malwareScanEndpoint?: string;
     malwareScanApiKey?: string;
     useLocalClamAv?: boolean;
+    clamdHost?: string;
+    clamdPort?: number;
+    clamdTls?: boolean;
+    malwareBazaarAuthKey?: string;
     requireFullMalwareScan?: boolean;
   }
 ): FileValidationConfig {
@@ -669,6 +749,8 @@ export function createFileValidationConfig(
   allowedMimeTypes.set('.jpeg', ['image/jpeg']);
   allowedMimeTypes.set('.webp', ['image/webp', 'image/jpeg', 'image/png']);
 
+  const parsedClamdPort = Number(options?.clamdPort ?? process.env.CLAMD_PORT);
+
   return {
     maxFileSize,
     allowedMimeTypes,
@@ -677,6 +759,10 @@ export function createFileValidationConfig(
     malwareScanEndpoint: options?.malwareScanEndpoint || undefined,
     malwareScanApiKey: options?.malwareScanApiKey || process.env.MALWARE_SCAN_API_KEY || undefined,
     useLocalClamAv: options?.useLocalClamAv ?? false,
+    clamdHost: (options?.clamdHost ?? '').trim() || undefined,
+    clamdPort: Number.isFinite(parsedClamdPort) && parsedClamdPort > 0 ? parsedClamdPort : 3310,
+    clamdTls: options?.clamdTls ?? false,
+    malwareBazaarAuthKey: (options?.malwareBazaarAuthKey ?? '').trim() || undefined,
     requireFullMalwareScan: options?.requireFullMalwareScan ?? false,
   };
 }
